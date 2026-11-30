@@ -3,12 +3,12 @@
 
 
 // basic values are tagged with their 16-bit type and contain 16 bit of information  
-// which can be either signed or unsigned
+// which can be either signed or unsigned depending on type
 typedef struct 
 {
     union {
-        int s;
         unsigned int u;
+        int s;
     } value;
     unsigned int type;     
 } BasicValue;
@@ -19,51 +19,48 @@ typedef struct
 typedef union 
 {
     BasicValue basic;	
-    struct Cell* cell;
+    struct Pair* pair;
 } Value;
 
-// Cells (a.k.a "cons cells") have two values inside
-typedef struct Cell
+// Pairs (a.k.a "cons cells") have two values inside
+typedef struct Pair
 {
-    Value car;
-    Value cdr;
-} Cell;
+    Value _0;
+    Value _1;
+} Pair;
 
-// Specifies tags for basic types (everything with no high bit is a Node reference)
-#define TYPE_NOTHING  0x8000
-#define TYPE_EMPTY    0x8001
-#define TYPE_SYMBOL   0x8002
-#define TYPE_INT      0x8003
-#define TYPE_BOOL     0x8004
-#define TYPE_BUILTIN  0x8005
+// Specifies tags for basic types (everything with no high bit is a Pair reference)
+#define TYPE_UNDEFINED 0x8000
+#define TYPE_EMPTY     0x8001
+#define TYPE_BOOL      0x8002
+#define TYPE_NUMBER    0x8003
+#define TYPE_SYMBOL    0x8004
+#define TYPE_BUILTIN   0x8005
 
-#define ISBASIC(v) ((v.basic.type & 0x8000)!=0)
-#define ISLIST(v) ((v.basic.type & 0x8000)==0)
-#define ISSYMBOL(v) (v.basic.type==TYPE_SYMBOL)
-#define ISINT(v) (v.basic.type==TYPE_INT)
-#define ISBUILTIN(v) (v.basic.type==TYPE_BUILTIN)
+// convenience type checks
+#define UNDEFINED(v) ((v).basic.type==TYPE_UNDEFINED)
+#define EMPTY(v) ((v).basic.type==TYPE_EMPTY)
+#define BOOL(v) ((v).basic.type==TYPE_BOOL)
+#define NUMBER(v) ((v).basic.type==TYPE_NUMBER)
+#define SYMBOL(v) ((v).basic.type==TYPE_SYMBOL)
+#define BUILTIN(v) ((v).basic.type==TYPE_BUILTIN)
+#define PAIR(v) (((v).basic.type & 0x8000)==0)
 
-// singular basic values
-extern Value Nothing; 
-extern Value Empty; 
-extern Value False;
-extern Value True;
-
-// API accessing data management 
-
-// create a new cons cell
-Cell* create_cell(Value car, Value cdr);
+// convenient access methods
+#define H(v) ((v).pair->_0)
+#define T(v) ((v).pair->_1)
 
 // look up/create a symbol in the global table
-unsigned int get_symbol(unsigned char* identifier);
-unsigned char* get_identifier(unsigned int symbol);
+Value getsymbol(unsigned char* identifier);
+unsigned char* getidentifier(Value symbol);
 
-// get/set symbols value in the global environment
-Value get_global_value(unsigned int symbol);
-void set_global_value(unsigned int symbol, Value v);
+// create a new pair on the heap
+Value np(Value _0, Value _1);
+Value nl0(void);
+Value nl1(Value a);
+Value nl2(Value a, Value b);
 
-// convenience methods to create values
-Value create_cell_v(Value car, Value cdr);
-Value get_symbol_v(unsigned char* identifier);
-Value get_int_v(int i);
-Value get_builtint_v(unsigned int u);
+// access the global or local environment
+void defineglobalvalue(Value symbol, Value v);
+Value getvalue(Value symbol, Value environment);
+int setvalue(Value symbol, Value v, Value environment);

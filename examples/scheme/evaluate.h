@@ -1,3 +1,3 @@
 
 void initialize_symbols(void);
-Value evaluate(Value v);
+Value evaluate_toplevel(Value v);

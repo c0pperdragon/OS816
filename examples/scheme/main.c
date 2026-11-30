@@ -8,15 +8,15 @@
 
 int main(int arc, char** argv)
 {
-    puts("Small scheme interpreter");
+    puts("Scheme interpreter");
     initialize_symbols();
             
     receiveline(']',0);
     for (;;)
     {
         Value v = readvalue();
-        v = evaluate(v);
-        if (v.basic.type != TYPE_NOTHING)
+        v = evaluate_toplevel(v);
+        if (! UNDEFINED(v) )
         {
             writevalue(v);
             putchar('\n');

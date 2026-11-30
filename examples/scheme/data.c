@@ -2,32 +2,6 @@
 #include <string.h>
 #include "data.h"
 
-// singular basic values
-Value Nothing = {0, TYPE_NOTHING}; 
-Value Empty = {0, TYPE_EMPTY}; 
-Value False = {0, TYPE_BOOL};
-Value True = {1, TYPE_BOOL};
-
-
-// non-collecting allocator. simple as can be, but will run out of memory eventually.
-Cell *cellbufferptr = NULL;
-unsigned int cellbufferremaining = 0;
-
-Cell* create_cell(Value car, Value cdr)
-{
-    Cell* c;
-    if (cellbufferremaining<1)
-    {
-        cellbufferremaining = 128;
-        cellbufferptr = (Cell*) malloc(128 * sizeof(Cell));
-        if (!cellbufferptr) { exit(0); }    
-    }
-    c = cellbufferptr++;
-    cellbufferremaining--;
-    c->car = car;
-    c->cdr = cdr;
-    return c;
-}
 
 // symbol table manager
 typedef struct SymbolEntry 
@@ -39,12 +13,12 @@ SymbolEntry* symboltable = NULL;
 unsigned int symboltablelength = 0;
 unsigned int symboltableused = 0;
 
-unsigned int get_symbol(unsigned char* identifier)
+Value getsymbol(unsigned char* identifier)
 {
     unsigned int idx=0;
     for (idx=0; idx<symboltableused; idx++)
     {
-        if (strcmp(identifier, symboltable[idx].identifier)==0) { return idx; }
+        if (strcmp(identifier, symboltable[idx].identifier)==0) { goto done; }
     }
     if (symboltableused>=symboltablelength)
     {
@@ -63,51 +37,105 @@ unsigned int get_symbol(unsigned char* identifier)
         strcpy(newi, identifier);
         idx = symboltableused++;
         symboltable[idx].identifier = newi;
-        symboltable[idx].value.basic.type = TYPE_NOTHING;
+        symboltable[idx].value.basic.type = TYPE_UNDEFINED;
     }
-    return idx;
+    done:
+    { 
+        Value v;
+        v.basic.type = TYPE_SYMBOL;
+        v.basic.value.u = idx;
+        return v;
+    }
 }
 
-unsigned char* get_identifier(unsigned int symbol)
+unsigned char* getidentifier(Value symbol)
 {
-    return symboltable[symbol].identifier;
+    return symboltable[symbol.basic.value.u].identifier;
 }
 
-Value get_global_value(unsigned int symbol)
+
+// non-collecting allocator. simple as can be, but will run out of memory eventually.
+Pair *pairbufferptr = NULL;
+unsigned int pairbufferremaining = 0;
+
+void allocate_more_pairs(void)
 {
-    return symboltable[symbol].value;
+    pairbufferremaining = 128;
+    pairbufferptr = (Pair*) malloc(128 * sizeof(Pair));
+    if (!pairbufferptr) { exit(0); }    
 }
-
-void set_global_value(unsigned int symbol, Value v)
-{
-    symboltable[symbol].value = v;
-}
-
-
-Value create_cell_v(Value car, Value cdr)
+Value np(Value _0, Value _1)
 {
     Value v;
-    v.cell = create_cell(car, cdr);
+    if (pairbufferremaining<1) { allocate_more_pairs(); }
+    v.pair = pairbufferptr++;
+    pairbufferremaining--;
+    v.pair->_0 = _0;
+    v.pair->_1 = _1;
     return v;
 }
-Value get_symbol_v(unsigned char* identifier)
+Value nl0(void)
 {
     Value v;
-    v.basic.type = TYPE_SYMBOL;
-    v.basic.value.u = get_symbol(identifier);
+    v.basic.type = TYPE_EMPTY;
     return v;
 }
-Value get_int_v(int i)
+Value nl1(Value a)
 {
     Value v;
-    v.basic.type = TYPE_INT;
-    v.basic.value.s = i;
-    return v;
+    if (pairbufferremaining<1) { allocate_more_pairs(); }
+    v.pair = pairbufferptr++;
+    pairbufferremaining--;
+    v.pair->_0 = a;
+    v.pair->_1.basic.type = TYPE_EMPTY;
+    return v;    
 }
-Value get_builtint_v(unsigned int u)
+Value nl2(Value a, Value b)
 {
-    Value v;
-    v.basic.type = TYPE_BUILTIN;
-    v.basic.value.u = u;
-    return v;
+    return np(a, nl1(b));
+}
+
+// access the global or local environment
+void defineglobalvalue(Value symbol, Value v)
+{
+    unsigned int idx = symbol.basic.value.u;
+    symboltable[idx].value = v;
+}
+
+Value getvalue(Value symbol, Value environment)
+{
+    while (PAIR(environment))
+    {
+        if (symbol == H(H(environment))) 
+        {
+            return T(H(environment));
+        }
+        else
+        {
+            environment = T(environment);
+        }
+    }
+    return symboltable[symbol.basic.value.u].value;
+}
+
+int setvalue(Value symbol, Value v, Value environment)
+{
+    while (PAIR(environment))
+    {
+        if (symbol == H(H(environment))) 
+        {
+            T(H(environment)) = v;
+            return 0;
+        }
+        else
+        {
+            environment = T(environment);
+        }
+    }
+    if (symboltable[symbol.basic.value.u].value.basic.type == TYPE_UNDEFINED) 
+    { 
+        return 1; 
+    }
+    symboltable[symbol.basic.value.u].value = v;
+    return 0;
 }

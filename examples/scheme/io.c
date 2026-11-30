@@ -62,29 +62,43 @@ int parsepositive(unsigned char* txt, unsigned int len)
 
 Value parsebasicvalue(unsigned char* txt, int len)
 {
-    Value v = Nothing;
+    Value v;
     // some literals
     if (txt[0]=='#') 
     {
-        if (len==2 && (txt[1]=='f' || txt[1]=='F')) { v = False; }
-        if (len==2 && (txt[1]=='t' || txt[1]=='T')) { v = True; }
+        if (len==2 && (txt[1]=='f' || txt[1]=='F')) 
+        { 
+            v.basic.type = TYPE_BOOL; 
+            v.basic.value.u = 0;
+        }
+        if (len==2 && (txt[1]=='t' || txt[1]=='T')) 
+        { 
+            v.basic.type = TYPE_BOOL; 
+            v.basic.value.u = 1;
+        }
+        else
+        {
+            v.basic.type = TYPE_EMPTY;
+        }
     }
     // accept negative numbers
     else if (txt[0]=='-' && len>1 && txt[1]>='0' && txt[1]<='9')
     {
-        v = get_int_v(-parsepositive(txt+1,len-1));
+        v.basic.type = TYPE_NUMBER;
+        v.basic.value.s = -parsepositive(txt+1,len-1);
     }
     // accept numbers
     else if (txt[0]>='0' && txt[0]<='9') 
     {
-        v = get_int_v(parsepositive(txt,len));
+        v.basic.type = TYPE_NUMBER;
+        v.basic.value.s = parsepositive(txt,len);
     }
     // default to symbol
     else 
     {
         char tmp = txt[len];
         txt[len] = '\0'; // temporarily insert string delimiter
-        v = get_symbol_v(txt); 
+        v = getsymbol(txt); 
         txt[len] = tmp;
     }
     return v;
@@ -101,20 +115,20 @@ Value readvalue()
     // skip whitespaces
     THIS;
     while (c && c<=32) { NEXT; }
-    if (!c) { return Nothing; }
-    if (c==')' || c=='.') { NEXT; return Nothing; }  // TODO: error reporting
+    if (!c) { return nl0(); }
+    if (c==')' || c=='.') { NEXT; return nl0(); }  // TODO: error reporting
 
     // found quotation mark as shortcut for (quote .. )
     if (c==QUOTE)
     {
         NEXT;
-        return create_cell_v(get_symbol_v("quote"), create_cell_v(readvalue(), Empty));
+        return nl2(getsymbol("quote"), readvalue());
     }
     // parse a list
     else if (c=='(') 
     {
-        Value head = Empty;
-        Cell* tail = NULL;
+        Value head = nl0();
+        Pair* tail = NULL;
         int founddot = 0;
         NEXT;
         while (c!=')')
@@ -124,16 +138,16 @@ Value readvalue()
             else if (c=='.') { founddot = 1; NEXT; }
             else if (founddot) 
             {
-                if (tail) { tail->cdr = readvalue(); }
+                if (tail) { tail->_1 = readvalue(); }
                 else { readvalue(); }
                 THIS;
             }
             else 
             {
-                Value n = create_cell_v(readvalue(), Empty);
-                if (tail) { tail->cdr = n; }
+                Value n = nl1(readvalue());
+                if (tail) { tail->_1 = n; }
                 else { head = n; }
-                tail = n.cell;
+                tail = n.pair;
                 THIS;
             }
         }
@@ -170,26 +184,23 @@ void writeunsigned(unsigned int i)
     }
 }
 
+void writestring(unsigned char* txt)
+{
+    while (*txt) { putchar (*(txt++)); }
+}
+
 void writevalue(Value v)
 {
     switch (v.basic.type)
     {
-        case TYPE_NOTHING: 
-            putchar('#');
-            putchar('n');
-            break;
         case TYPE_EMPTY: 
-            putchar('(');
-            putchar(')');
+            writestring("()");
             break;
-        case TYPE_SYMBOL: 
-            {
-                unsigned char* id = get_identifier(v.basic.value.u);
-//             putchar('@');
-                while (*id) { putchar (*(id++)); }
-            }
+        case TYPE_BOOL:
+            putchar('#');
+            putchar(v.basic.value.s ? 't' : 'f');
             break;
-        case TYPE_INT:
+        case TYPE_NUMBER:
             {
                 int i = v.basic.value.s;
                 if (i>=0) 
@@ -204,37 +215,32 @@ void writevalue(Value v)
                 }
             }
             break;
-        case TYPE_BOOL:
-            putchar('#');
-            putchar(v.basic.value.s ? 't' : 'f');
+        case TYPE_SYMBOL: 
+            {
+                writestring(getidentifier(v));
+            }
             break;
         case TYPE_BUILTIN:
             putchar('#');
-            writeunsigned(v.basic.value);
+            writeunsigned(v.basic.value.u);
             break;        
-        default:  // everything else is a non-empty list
+        default:  // everything else is probably a non-empty list
+            if PAIR(v)
             {
-                Cell* c = v.cell;
                 putchar('(');
-                for (;;) // go throught the list
+                writevalue(H(v));
+                v=T(v);
+                while (PAIR(v))
                 {
-                    writevalue(c->car);
-                    // normal end of list
-                    if (c->cdr.basic.type == TYPE_EMPTY) 
-                    { 
-                        break; 
-                    } 
                     putchar(' ');
-                    // ending of improper list
-                    if (ISBASIC(c->cdr))
-                    {
-                        putchar('.');
-                        putchar(' ');
-                        writevalue(c->cdr);
-                        break;
-                    }
-                    // list continues
-                    c = c->cdr.cell;
+                    writevalue(H(v));
+                    v=T(v);
+                }
+                // abnormal list end
+                if (!EMPTY(v))
+                {
+                    writestring(" . ");
+                    writevalue(v);
                 }
                 putchar(')');
             }
