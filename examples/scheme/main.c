@@ -15,11 +15,14 @@ int main(int arc, char** argv)
     for (;;)
     {
         Value v = readvalue();
-        v = evaluate_toplevel(v);
-        if (! UNDEFINED(v) )
-        {
-            writevalue(v);
-            putchar('\n');
+        if (!UNDEFINED(v)) 
+        { 
+            v = evaluate_toplevel(v);
+            if (! UNDEFINED(v) )
+            {
+                writevalue(v);
+                putchar('\n');
+            }
         }
         receiveline(']',1);
     }

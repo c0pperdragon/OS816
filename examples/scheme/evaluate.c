@@ -11,9 +11,10 @@ Value v;
 // predefined static values 
 Value Empty;
 Value Undefined;
+Value Number[10];
 Value symbol_quote;
 Value symbol_LAMBDAFUNCTION;
-Value symbol_CONCATENATION;
+Value symbol_CONTINUATION;
 Value symbol_define;
 Value symbol_lambda;
 Value symbol_if;
@@ -154,15 +155,6 @@ int builtin_newline(void)
     v = nl0();
     return 0;
 }
-int builtin_eval(void)
-{
-    return 2;  // Function 'eval' must be handled by evaluator directly
-
-}
-int builtin_callcc(void)
-{
-    return 3; // Function 'callcc' must be handled by evaluator directly
-}
 
 builtinfunction builtintable[30];
 int totalbuiltin=0;
@@ -177,12 +169,18 @@ void attach_builtin(unsigned char* name, builtinfunction f)
 }
 void initialize_symbols(void)
 {
-    // predefined symbols
+    int i;
+    // predefined constants
     Undefined.basic.type = TYPE_UNDEFINED;
     Empty.basic.type = TYPE_EMPTY;    
+    for (i=0; i<10; i++) 
+    {
+        Number[i].basic.type = TYPE_NUMBER;
+        Number[i].basic.value.s = i;
+    } 
     symbol_quote = getsymbol("quote");
     symbol_LAMBDAFUNCTION = getsymbol("\243");
-    symbol_CONCATENATION = getsymbol("\245");
+    symbol_CONTINUATION = getsymbol("\245");
     symbol_define = getsymbol("define");
     symbol_lambda = getsymbol("lambda");
     symbol_if = getsymbol("if");
@@ -191,6 +189,9 @@ void initialize_symbols(void)
     symbol_set = getsymbol("set!");
     
     // link up the built-in functions
+    totalbuiltin=0;
+    attach_builtin("eval", 0);      // always index 0. must be handled by evaluator directly.
+    attach_builtin("call/cc", 0);   // always index 1. must be handled by evaluator directly.
     attach_builtin("null?", builtin_null);
     attach_builtin("pair?", builtin_pair);
     attach_builtin("car", builtin_car);
@@ -207,9 +208,8 @@ void initialize_symbols(void)
     attach_builtin("not", builtin_not);
     attach_builtin("display", builtin_display);
     attach_builtin("newline", builtin_newline);
-    attach_builtin("eval", builtin_eval);
-    attach_builtin("call/cc",builtin_callcc);
-    attach_builtin("call-with-current-continuation", builtin_callcc);
+    // add function name alias
+    defineglobalvalue(getsymbol("call-with-current-continuation"), getvalue(getsymbol("call/cc"),Empty));
 }
 
 int onlysymbols(Value list)
@@ -217,24 +217,305 @@ int onlysymbols(Value list)
     while (PAIR(list))
     {
         if (!SYMBOL(H(list))) { return 0; }
+        list = T(list);
     }
     return 1;
 }
 
 int run_evaluator(void)
 {
-    if (SYMBOL(v)) 
+#define POP(x) x=H(s);s=T(s)
+#define POPINT(x) x=H(s).basic.value.s;s=T(s)
+#define PUSH(x) s=np(x,s)
+#define PUSHINT(x) s=np(Number[x],s)
+    Value environment = Empty;  // current variable environment
+    Value s = np(Number[0],Empty);   // stack structure used by operations to know where to continue 
+    int l = 1; // initial state of the state machine    
+    for (;;)   // run until hitting the prepared '0' on the stack
     {
-        Value r = getvalue(v, Empty);
-        if (UNDEFINED(r)) 
+        switch(l)          
+        { 
+        case 1:   // evaluate v and continue according to stack after that
+            // symbol look-up, either local or global environments
+            if (SYMBOL(v))
+            {
+                Value r = getvalue(v,environment);
+                if (UNDEFINED(r)) 
+                { 
+                    writestring("Undefined symbol ");
+                    writestring(getidentifier(v));
+                    return 1;
+                }
+                v = r;
+                POPINT(l);
+                continue;               
+            }
+            // list evaluation
+            else if (PAIR(v))
+            {                
+                Value head = H(v);
+                Value tail = T(v);
+                // some syntax contructs start with a hardcoded symbol
+                if (head==symbol_quote) 
+                {
+                    if (! PAIR(tail)) { writestring("Wrong syntax for 'quote'"); return 1; }
+                    v = H(tail);
+                    POPINT(l); 
+                    continue;
+                }
+                else if (head==symbol_lambda)   // define a lambda function
+                {
+                    if (!( PAIR(tail) && PAIR(T(tail)) && onlysymbols(H(tail)) )) { writestring("Wrong syntax for 'lambda'"); return 1; }
+                    v = np(symbol_LAMBDAFUNCTION, np(environment, np(H(tail), T(tail)) ));   
+                    POPINT(l);
+                    continue;
+                } 
+                else if (head==symbol_begin)
+                {
+                    if (! PAIR(tail)) { writestring("Wrong syntax for 'begin'"); return 1; }
+                    v = tail;
+                    l = 2;
+                    continue;
+                }
+                else if (head==symbol_if)    // if-clause
+                {                
+                    if (! (PAIR(tail) && PAIR(T(tail))) ) { writestring("Wrong syntax for 'if'"); return 1; }
+                    PUSH(T(tail)); // list containing the true and false branches
+                    PUSHINT(4);    // where to continue after evaluating condition
+                    v = H(tail);   // the condition needs to be evaluated first
+                    l = 1;
+                    continue;                    
+                }
+                else if (head==symbol_set)
+                {
+                    if (! (PAIR(tail) && SYMBOL(H(tail)) && PAIR(T(tail))) ) { writestring("Wrong syntax for 'set!'"); return 1; }
+                    PUSH(H(tail));   // the symbol that needs to be set
+                    PUSHINT(5);      // where to continue after evaluation
+                    v = H(T(tail));
+                    l = 1;
+                    continue;
+                }
+                else if (head==symbol_let)
+                {
+                    Value vardef;
+                    if (!( PAIR(tail) && PAIR(T(tail)) && PAIR(H(tail)) )) { writestring("Wrong syntax for 'let'"); return 1; }
+                    vardef = H(H(tail));
+                    if (!( PAIR(vardef) && PAIR(T(vardef)) && SYMBOL(H(vardef)) )) { writestring("Wrong syntax for variable declarator in 'let'"); return 1; }                  
+                    PUSH(T(tail));      // expressions to be evaluated later with the new bindings
+                    PUSH(T(H(tail)));   // list of remaining variable definition blocks, if any
+                    PUSH(H(vardef));    // symbol that will be added to environment
+                    PUSH(environment);  // the environment (state 6 will not know if it was already extended)
+                    PUSHINT(6);         // second half of 'let'                      
+                    v = H(T(vardef));   // expression, whose value will be used for the symbol
+                    l = 1;
+                    continue;
+                }
+                // other functions evaluate all parameters before the call                
+                else 
+                {                    
+                    PUSH(tail);     // tail
+                    PUSH(Empty);    // arguments
+                    PUSH(Empty);    // lastarg
+                    PUSHINT(8);      // second state of general function argument evaluation
+                    v = head;
+                    l = 1;
+                    continue;
+                }
+            }
+            // everything else just evaluates to itself
+            else 
+            {
+                POPINT(l);
+                continue;
+            }
+        case 2:     // evaluate all elements of a list in sequence, the last returns its value
+            if (PAIR(T(v)))     // not yet reached the last expression     
+            {            
+                PUSH(T(v));     // memorize remainder of the list to evaluate
+                PUSHINT(3);      // where to continue after evaluation
+                v = H(v);        // what to evaluate
+                l = 1;
+                continue;
+            }
+            else   // last expression
+            {
+                v = H(v);
+                l = 1;
+                continue;     // proper tail-end recursion   
+            }
+        case 3:   // after evaluation of a list item
+            POP(v);
+            l = 2;
+            continue;                
+        case 4:   // second part of if
         {
-            writestring("Undefined symbol: "); 
-            writestring(getidentifier(v)); 
-            return 1; 
+            Value tail;    
+            POP(tail);
+            if (!( BOOL(v) && (v.basic.value.s==0) ))
+            {
+                v = T(tail);
+                l = 1;
+                continue;    // proper tail-end recursion
+            }
+            else if (PAIR(T(tail))) 
+            {
+                v = T(tail);  
+                l = 2;
+                continue;    // proper tail-end recursion
+            }
+            else
+            {
+                v = Empty;    // evaluates to None if condition is false and no else branch
+                POPINT(l);
+                continue;
+            }
         }
-        v = r;
-    }    
-    return 0;
+        case 5:   // second part of set!
+        {
+            Value sym;
+            POP(sym);
+            if (setvalue(sym,v,environment)) { writestring("Undefined symbol "); writestring(getidentifier(sym)); return 1; }
+            v = Empty;
+            POPINT(l);
+            continue;
+        }
+        case 6:   // second part of let
+        {
+            Value newenvironment,sym,varlist;
+            POP(newenvironment);     // possibly already extended environment
+            POP(sym);                // the symbol that is set
+            POP(varlist);            // list of the remaining variable definition blocks 
+                                     // list of expressions to be evaluated remains on the stack            
+            newenvironment = np( np(sym, v), newenvironment );  // extend the new environment
+            if (PAIR(varlist))  // have more variables to initialize
+            {
+                Value vardef = H(varlist);
+                varlist = T(varlist);
+                if (!( PAIR(vardef) && PAIR(T(vardef)) && SYMBOL(H(vardef)) )) { writestring("Wrong syntax for variable declarator in 'let'"); return 1; }
+                PUSH(varlist);       // remaining variable definition blocks    
+                PUSH(H(vardef));     // symbol that will be added to environment
+                PUSH(newenvironment);// the extended environment
+                PUSHINT(6);          // second half of 'let'                      
+                v=H(T(vardef));
+                l = 1;
+                continue;
+            }
+            else
+            {
+                POP(v);     // list of expressions to be evaluated is finally taken from stack
+                PUSH(environment); // insert intermediate state to restore environment later
+                PUSHINT(9);
+                environment = newenvironment;
+                l = 2;
+                continue;
+            }
+        }
+        case 8:    // second part of general function evaluation
+        {
+            Value lastarg,arguments,tail,func;
+            POP(lastarg);
+            POP(arguments);
+            POP(tail);
+            // collect function and arguments
+            if EMPTY(arguments) 
+            {
+                arguments = nl1(v);
+                lastarg = arguments;
+            }
+            else
+            {
+                T(lastarg)= nl1(v);
+                lastarg = T(lastarg);
+            }
+            // if need to evaluate more arguments (pass variables through stack)
+            if (PAIR(tail))
+            {
+                PUSH(T(tail));
+                PUSH(arguments);
+                PUSH(lastarg);
+                v = H(tail);
+                PUSHINT(8);  // continue with this state
+                l = 1;
+                continue;
+            }
+            // seperate out the function object and the arguments
+            func = H(arguments);
+            arguments = T(arguments);            
+            // call the function
+            if (BUILTIN(func) && func.basic.value.u == 0) // built-in function 'eval' with special handling
+            {
+                if (! PAIR(arguments) ) { writestring("'eval' expects 1 argument"); return 1; }
+                v = H(arguments);
+                l = 1;   // evaluate again
+                continue;
+            }
+            else if (BUILTIN(func) && func.basic.value.u == 1) // built-in function 'callcc' with special handling
+            {
+                Value cc,qcc,qarg;
+                if (! PAIR(arguments) ) { writestring("'call/cc' expects 1 argument"); return 1; }
+                // make continuation descriptor
+                cc = nl2(symbol_CONTINUATION, s);
+                // construct a code sequence to call the function
+                qcc = nl2(symbol_quote, cc);
+                qarg = nl2(symbol_quote, H(arguments));
+                v = nl2(qarg,qcc);
+                l = 1;     // evaluate this sequence and continue with our own continuation
+                continue;
+            }
+            else if (BUILTIN(func)) // 'normal' built-in function
+            {
+                v = arguments;
+                if ( (builtintable[func.basic.value.u])() != 0) { return 1; } // error from built-in function 
+                POPINT(l);
+                continue;
+            }
+            else if ( PAIR(func) && (H(func))==symbol_LAMBDAFUNCTION ) // lambda function
+            {
+                Value parameters;
+                PUSH(environment);       // later, need to switch back to original environment
+                PUSHINT(9);
+                environment = H(T(func));    // use environment of the function definition
+                parameters = H(T(T(func)));  
+                while (PAIR(parameters))     // extend environment by parameters
+                {
+                    if (! PAIR(arguments)) { writestring("Too few arguments for function call"); return 1; }
+                    environment = np( np( H(parameters), H(arguments) ), environment );
+                    parameters = T(parameters);
+                    arguments = T(arguments);
+                }
+                v = T(T(T(func)));
+                l = 2;              // evaluate the whole list
+                continue;  
+            }
+            else if ( PAIR(func) && (H(func)==symbol_CONTINUATION) && PAIR(T(func)) )  // continuation descriptor  
+            {            
+                Value cont = H(T(func));
+                Value res = PAIR(arguments) ? H(arguments) : Empty;
+                if (! EMPTY(cont))   // continuation still available 
+                {
+                    H(T(func)) = Empty;   // only use once
+                    T(T(func)) = res;
+                    v = Empty;
+                    s = cont;
+                }
+                v = res;
+                POPINT(l);
+                continue;
+            }
+            else
+            {
+                writestring("Calling non-procedure"); 
+                return(1);       
+            }
+        }
+        case 9:      // intermediate state to switch back to a previous environment
+            POP(environment);
+            POPINT(l);
+            continue;
+        default:  // when encountering the prepared return state, finish without error
+            return 0;  
+        }
+    }
 }
 
 Value evaluate_toplevel(Value x)

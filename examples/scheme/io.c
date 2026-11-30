@@ -112,11 +112,16 @@ Value readvalue()
     int start;
     unsigned char c;
     
-    // skip whitespaces
+    // skip whitespaces or illegal characters
     THIS;
-    while (c && c<=32) { NEXT; }
-    if (!c) { return nl0(); }
-    if (c==')' || c=='.') { NEXT; return nl0(); }  // TODO: error reporting
+    while (c && (c<=32 || c==')' || c=='.')) { NEXT; }
+    // when line ended without anything, use the Undefined value here
+    if (!c) 
+    { 
+        Value v;
+        v.basic.type = TYPE_UNDEFINED;
+        return v;
+    }
 
     // found quotation mark as shortcut for (quote .. )
     if (c==QUOTE)

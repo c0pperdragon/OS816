@@ -1,6 +1,19 @@
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 #include "data.h"
+
+// allocator that just panics when out of memory
+void* checkedalloc(int size)
+{
+    void* m = malloc(size);
+    if (!m) 
+    {   unsigned char* txt = "OUT OF MEMORY!\n";
+        while (*txt) { putchar (*(txt++)); }
+        exit(0);
+    }        
+    return m;
+}
 
 
 // symbol table manager
@@ -23,7 +36,7 @@ Value getsymbol(unsigned char* identifier)
     if (symboltableused>=symboltablelength)
     {
         unsigned int newlength = symboltablelength ? symboltablelength*2 : 32;
-        SymbolEntry* newtable = malloc(newlength*sizeof(SymbolEntry));
+        SymbolEntry* newtable = checkedalloc(newlength*sizeof(SymbolEntry));
         if (symboltable) 
         {
             memcpy(newtable,symboltable,symboltablelength*sizeof(SymbolEntry));
@@ -33,7 +46,7 @@ Value getsymbol(unsigned char* identifier)
         symboltablelength = newlength;
     }
     {
-        unsigned char* newi = malloc(strlen(identifier)+1);
+        unsigned char* newi = checkedalloc(strlen(identifier)+1);
         strcpy(newi, identifier);
         idx = symboltableused++;
         symboltable[idx].identifier = newi;
@@ -61,7 +74,7 @@ unsigned int pairbufferremaining = 0;
 void allocate_more_pairs(void)
 {
     pairbufferremaining = 128;
-    pairbufferptr = (Pair*) malloc(128 * sizeof(Pair));
+    pairbufferptr = (Pair*) checkedalloc(128 * sizeof(Pair));
     if (!pairbufferptr) { exit(0); }    
 }
 Value np(Value _0, Value _1)
