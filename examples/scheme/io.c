@@ -1,25 +1,26 @@
 #include <stdio.h>
+#include <string.h>
 #include "data.h"
 #include "io.h"
 
-#define BUFFERSIZE 78
-unsigned char buffer[BUFFERSIZE];
+unsigned char buffer[80];
 unsigned int cursor;
 
-void receiveline(unsigned int prompt, int ifempty)
+void receiveline(unsigned char* prompt, int onlyifempty)
 {
+    unsigned int i;
+    unsigned int maxlen = 79 - strlen(prompt);
     unsigned int len = 0;
     
-    if (ifempty && buffer[cursor]) { return; }
+    if (onlyifempty && buffer[cursor]) { return; }
     
     cursor = 0;
     buffer[0] = '\0';
-    putchar(prompt);
-    putchar(' ');
+    printf ("%s",prompt);
     for (;;)
     {
         unsigned int c = getchar();
-        if (c>=32 && c<127 && len+1<BUFFERSIZE)
+        if (c>=32 && c<127 && len<maxlen)
         {
             buffer[len] = (char) c;
             len++;
@@ -29,20 +30,25 @@ void receiveline(unsigned int prompt, int ifempty)
         else if (c=='\n' || c=='\r')
         {            
             putchar('\n');            
-            return; 
+            break; 
         }
         else if (c=='\b' && len>0)
         {
             if (buffer[0]!=':') 
             { 
-                putchar('\b'); 
-                putchar('\033');
-                putchar('[');
-                putchar('0');
-                putchar('K');
+                printf("\b\033[0K");
             }
             len--;
             buffer[len] = '\0';
+        }
+    }
+    // cut string short when containing a comment
+    for (i=0; i<len; i++) 
+    {
+        if (buffer[i]==';') 
+        {
+            buffer[i] = '\0';
+            return;
         }
     }
 }
@@ -71,7 +77,7 @@ Value parsebasicvalue(unsigned char* txt, int len)
             v.basic.type = TYPE_BOOL; 
             v.basic.value.u = 0;
         }
-        if (len==2 && (txt[1]=='t' || txt[1]=='T')) 
+        else if (len==2 && (txt[1]=='t' || txt[1]=='T')) 
         { 
             v.basic.type = TYPE_BOOL; 
             v.basic.value.u = 1;
@@ -138,7 +144,7 @@ Value readvalue()
         NEXT;
         while (c!=')')
         {
-            if (!c) { receiveline('|',0); THIS; }  // request follow-up line
+            if (!c) { receiveline("|",0); THIS; }  // request follow-up line
             else if (c<=32) { NEXT; }
             else if (c=='.') { founddot = 1; NEXT; }
             else if (founddot) 
@@ -167,39 +173,15 @@ Value readvalue()
     return parsebasicvalue(buffer+start,cursor-start);
 }
 
-unsigned int placevalues[5] = {10000,1000,100,10,1};
-void writeunsigned(unsigned int i)
-{
-    unsigned int p;
-    unsigned int didwrite=0;
-    for (p=0; p<5; p++)
-    {
-        unsigned int pv = placevalues[p];
-        unsigned char digit = 0;
-        while (i>=pv) 
-        {
-            i-=pv;
-            digit++;
-        }
-        if (digit || didwrite || p==4)
-        {
-            putchar('0' + digit);
-            didwrite++;
-        }
-    }
-}
-
-void writestring(unsigned char* txt)
-{
-    while (*txt) { putchar (*(txt++)); }
-}
-
 void writevalue(Value v)
 {
     switch (v.basic.type)
     {
+        case TYPE_UNDEFINED: 
+            printf("#undefined");
+            break;
         case TYPE_EMPTY: 
-            writestring("()");
+            printf("()");
             break;
         case TYPE_BOOL:
             putchar('#');
@@ -207,27 +189,16 @@ void writevalue(Value v)
             break;
         case TYPE_NUMBER:
             {
-                int i = v.basic.value.s;
-                if (i>=0) 
-                { 
-                    writeunsigned((unsigned int) i); 
-                }
-                else 
-                {
-                    putchar('-');
-                    if (i==-32768) { writeunsigned(32768u); }
-                    else { writeunsigned((unsigned int) (-i)); }
-                }
+                printf("%d", v.basic.value.s);
             }
             break;
         case TYPE_SYMBOL: 
             {
-                writestring(getidentifier(v));
+                printf("%s",(getidentifier(v)));
             }
             break;
         case TYPE_BUILTIN:
-            putchar('#');
-            writeunsigned(v.basic.value.u);
+            printf ("#%ud", v.basic.value.u);
             break;        
         default:  // everything else is probably a non-empty list
             if PAIR(v)
@@ -244,10 +215,14 @@ void writevalue(Value v)
                 // abnormal list end
                 if (!EMPTY(v))
                 {
-                    writestring(" . ");
+                    printf(" . ");
                     writevalue(v);
                 }
                 putchar(')');
+            }
+            else
+            {
+                printf("?%04x%04x", v.basic.type, v.basic.value.u);
             }
             break;
     }

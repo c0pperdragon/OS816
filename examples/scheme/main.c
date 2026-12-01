@@ -8,23 +8,29 @@
 
 int main(int arc, char** argv)
 {
-    puts("Scheme interpreter");
+    int hadfirstline = 0;
+    printf("Scheme interpreter by c0pperdragon, 2026.\n");
     initialize_symbols();
             
-    receiveline(']',0);
     for (;;)
     {
-        Value v = readvalue();
+        Value v;
+        unsigned char prompt[16];
+        
+        sprintf(prompt, "%ld ]", pairs_used());
+        receiveline(prompt,hadfirstline);
+        hadfirstline = 1;
+        
+        v = readvalue();
         if (!UNDEFINED(v)) 
         { 
             v = evaluate_toplevel(v);
             if (! UNDEFINED(v) )
             {
                 writevalue(v);
-                putchar('\n');
+                printf("\n");
             }
         }
-        receiveline(']',1);
     }
     return 0;
 }

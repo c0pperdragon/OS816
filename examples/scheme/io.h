@@ -1,6 +1,5 @@
-void receiveline(unsigned int prompt, int ifempty);
+void receiveline(unsigned char* prompt, int onlyifempty);
 
 Value readvalue(void);
 void writevalue(Value v);
-void writestring(unsigned char* txt);
 

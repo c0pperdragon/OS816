@@ -60,6 +60,9 @@ Value nl0(void);
 Value nl1(Value a);
 Value nl2(Value a, Value b);
 
+// memory management
+long int pairs_used(void);
+
 // access the global or local environment
 void defineglobalvalue(Value symbol, Value v);
 Value getvalue(Value symbol, Value environment);

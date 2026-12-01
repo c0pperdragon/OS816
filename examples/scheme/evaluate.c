@@ -23,51 +23,66 @@ Value symbol_let;
 Value symbol_set;
 
 // built-in functions expect v to hold a list of parameters. result is also returned in v. 
-// a return value of not 0 denotes an error.
+// note: the pairs for the parameter list itself must not be leaked, so they can be instantly recycled.
+// a return value of 0 means OK, otherwise ther was an error.
 typedef int (*builtinfunction) (void);
 
 int builtin_null(void)
 {
-    if (!PAIR(v)) { writestring("Need argument for 'null?'"); return(1); }
+    if (!PAIR(v)) { printf("Need argument for 'null?'"); return(1); }
     v.basic.value.u = EMPTY(H(v)) ? 1 : 0;
     v.basic.type = TYPE_BOOL;
     return 0;
 }
 int builtin_pair(void)
 {
-    if (!PAIR(v)) { writestring("Need argument for 'pair?'"); return(1); }
+    if (!PAIR(v)) { printf("Need argument for 'pair?'"); return(1); }
     v.basic.value.u = PAIR(H(v)) ? 1 : 0;
     v.basic.type = TYPE_BOOL;
     return 0;
 }
 int builtin_car(void)
 {
-    if (!PAIR(v)) { writestring("Need argument for 'car'"); return(1); }
-    if (!PAIR(H(v))) { writestring("Argument for 'car' must be a pair"); return(1); }
+    if (!PAIR(v)) { printf("Need argument for 'car'"); return(1); }
+    if (!PAIR(H(v))) { printf("Argument for 'car' must be a pair"); return(1); }
     v = H(H(v));
     return 0;
 }
 int builtin_cdr(void)
 {
-    if (!PAIR(v)) { writestring("Need argument for 'cdr'"); return(1); }
-    if (!PAIR(H(v))) { writestring("Argument for 'cdr' must be a pair"); return(1); }
+    if (!PAIR(v)) { printf("Need argument for 'cdr'"); return(1); }
+    if (!PAIR(H(v))) { printf("Argument for 'cdr' must be a pair"); return(1); }
     v = T(H(v));
     return 0;
 }
 int builtin_cons(void)
 {
-    if (!PAIR(v) || !PAIR(T(v))) { writestring("Need 2 arguments for 'cons'"); return(1); }
-    v = np(H(H(v)), T(H(v)));
+    if (!PAIR(v) || !PAIR(T(v))) { printf("Need 2 arguments for 'cons'"); return(1); }
+    v = np(H(v), H(T(v)));
     return 0;
 }
 int builtin_list(void)
 {
+    if (PAIR(v))  // only do something, if having any parameters at all
+    {
+        // make a copy, so the original parameter list can be recycled
+        Value latest = nl1(H(v));
+        Value tail = T(v);
+        v = latest;
+        while (PAIR(tail))
+        {
+            Value new = nl1(H(tail));
+            tail = T(tail);
+            T(latest) = new;
+            latest = new;
+        }
+    }
     return 0;
 }
 int builtin_setcdr(void)
 {
-    if (!PAIR(v) || !PAIR(T(v))) { writestring("Need 2 arguments for 'set-cdr!'"); return(1); }
-    if (!PAIR(H(v))) { writestring("First argument for 'set-cdr!' must be a pair"); return(1); }
+    if (!PAIR(v) || !PAIR(T(v))) { printf("Need 2 arguments for 'set-cdr!'"); return(1); }
+    if (!PAIR(H(v))) { printf("First argument for 'set-cdr!' must be a pair"); return(1); }
     T(H(v)) = H(T(v));
     v = Empty;
     return 0;
@@ -77,7 +92,7 @@ int builtin_plus(void)
     int sum = 0;
     while (PAIR(v))
     {
-        if (!NUMBER(H(v))) { writestring("Number expected for '+'"); return(1); }
+        if (!NUMBER(H(v))) { printf("Number expected for '+'"); return(1); }
         sum += H(v).basic.value.s;
         v = T(v);
     }
@@ -91,68 +106,73 @@ int builtin_minus(void)
     int foundone = 0;
     while (PAIR(v))
     {
-        if (!NUMBER(H(v))) { writestring("Number expected for '-'"); return(1); }
+        if (!NUMBER(H(v))) { printf("Number expected for '-'"); return(1); }
         if (!foundone) { sum = H(v).basic.value.s; }
         else { sum -= H(v).basic.value.s; }
         foundone = 1;
         v = T(v);
     }
-    if (!foundone) { writestring("At least one argument expected for '-'"); return(1); }        
+    if (!foundone) { printf("At least one argument expected for '-'"); return(1); }        
     v.basic.type = TYPE_NUMBER;
     v.basic.value.s = sum;
     return 0;
 }
 int builtin_less(void)
 {
-    if (!PAIR(v) || !PAIR(T(v))) { writestring("Need 2 arguments for '<'"); return(1); }
-    if (!NUMBER(H(v)) || !NUMBER(H(T(v)))) { writestring("Need numbers for '<'"); return(1); }
+    if (!PAIR(v) || !PAIR(T(v))) { printf("Need 2 arguments for '<'"); return(1); }
+    if (!NUMBER(H(v)) || !NUMBER(H(T(v)))) { printf("Need numbers for '<'"); return(1); }
     v.basic.value.u = (H(v).basic.value.s < H(T(v)).basic.value.s) ? 1 : 0;
     v.basic.type = TYPE_BOOL;
     return 0;
 }
-
 int builtin_lessequal(void)
 {
-    if (!PAIR(v) || !PAIR(T(v))) { writestring("Need 2 arguments for '<='"); return(1); }
-    if (!NUMBER(H(v)) || !NUMBER(H(T(v)))) { writestring("Need numbers for '<='"); return(1); }
+    if (!PAIR(v) || !PAIR(T(v))) { printf("Need 2 arguments for '<='"); return(1); }
+    if (!NUMBER(H(v)) || !NUMBER(H(T(v)))) { printf("Need numbers for '<='"); return(1); }
     v.basic.value.u = (H(v).basic.value.s <= H(T(v)).basic.value.s) ? 1 : 0;
     v.basic.type = TYPE_BOOL;
     return 0;
 }
 int builtin_greater(void)
 {
-    if (!PAIR(v) || !PAIR(T(v))) { writestring("Need 2 arguments for '>'"); return(1); }
-    if (!NUMBER(H(v)) || !NUMBER(H(T(v)))) { writestring("Need numbers for '>'"); return(1); }
+    if (!PAIR(v) || !PAIR(T(v))) { printf("Need 2 arguments for '>'"); return(1); }
+    if (!NUMBER(H(v)) || !NUMBER(H(T(v)))) { printf("Need numbers for '>'"); return(1); }
     v.basic.value.u = (H(v).basic.value.s > H(T(v)).basic.value.s) ? 1 : 0;
     v.basic.type = TYPE_BOOL;
     return 0;
 }
 int builtin_greaterequal(void)
 {
-    if (!PAIR(v) || !PAIR(T(v))) { writestring("Need 2 arguments for '>='"); return(1); }
-    if (!NUMBER(H(v)) || !NUMBER(H(T(v)))) { writestring("Need numbers for '>='"); return(1); }
+    if (!PAIR(v) || !PAIR(T(v))) { printf("Need 2 arguments for '>='"); return(1); }
+    if (!NUMBER(H(v)) || !NUMBER(H(T(v)))) { printf("Need numbers for '>='"); return(1); }
     v.basic.value.u = (H(v).basic.value.s >= H(T(v)).basic.value.s) ? 1 : 0;
     v.basic.type = TYPE_BOOL;
     return 0;
 }
 int builtin_not(void)
 {
-    if (!PAIR(v)) { writestring("Need argument for 'not'"); return(1); }
+    if (!PAIR(v)) { printf("Need argument for 'not'"); return(1); }
     v.basic.value.u = (BOOL(H(v)) && (H(v).basic.value.u==0)) ? 1 : 0;
     v.basic.type = TYPE_BOOL;
     return 0;
 }
 int builtin_display(void)
 {
-    if (!PAIR(v)) { writestring("Need argument for 'display'"); return(1); }   
+    if (!PAIR(v)) { printf("Need argument for 'display'"); return(1); }   
     writevalue(H(v));
-    v = nl0();
+    v = Empty;
     return 0;
 }
 int builtin_newline(void)
 {
-    writestring("\n");
-    v = nl0();
+    printf("\n");
+    v = Empty;
+    return 0;
+}
+int builtin_exit(void)
+{
+    exit(0);
+    v = Empty;
     return 0;
 }
 
@@ -208,6 +228,7 @@ void initialize_symbols(void)
     attach_builtin("not", builtin_not);
     attach_builtin("display", builtin_display);
     attach_builtin("newline", builtin_newline);
+    attach_builtin("exit", builtin_exit);
     // add function name alias
     defineglobalvalue(getsymbol("call-with-current-continuation"), getvalue(getsymbol("call/cc"),Empty));
 }
@@ -242,8 +263,7 @@ int run_evaluator(void)
                 Value r = getvalue(v,environment);
                 if (UNDEFINED(r)) 
                 { 
-                    writestring("Undefined symbol ");
-                    writestring(getidentifier(v));
+                    printf("Undefined symbol %s",getidentifier(v));
                     return 1;
                 }
                 v = r;
@@ -258,28 +278,28 @@ int run_evaluator(void)
                 // some syntax contructs start with a hardcoded symbol
                 if (head==symbol_quote) 
                 {
-                    if (! PAIR(tail)) { writestring("Wrong syntax for 'quote'"); return 1; }
+                    if (! PAIR(tail)) { printf("Wrong syntax for 'quote'"); return 1; }
                     v = H(tail);
                     POPINT(l); 
                     continue;
                 }
                 else if (head==symbol_lambda)   // define a lambda function
                 {
-                    if (!( PAIR(tail) && PAIR(T(tail)) && onlysymbols(H(tail)) )) { writestring("Wrong syntax for 'lambda'"); return 1; }
+                    if (!( PAIR(tail) && PAIR(T(tail)) && onlysymbols(H(tail)) )) { printf("Wrong syntax for 'lambda'"); return 1; }
                     v = np(symbol_LAMBDAFUNCTION, np(environment, np(H(tail), T(tail)) ));   
                     POPINT(l);
                     continue;
                 } 
                 else if (head==symbol_begin)
                 {
-                    if (! PAIR(tail)) { writestring("Wrong syntax for 'begin'"); return 1; }
+                    if (! PAIR(tail)) { printf("Wrong syntax for 'begin'"); return 1; }
                     v = tail;
                     l = 2;
                     continue;
                 }
                 else if (head==symbol_if)    // if-clause
                 {                
-                    if (! (PAIR(tail) && PAIR(T(tail))) ) { writestring("Wrong syntax for 'if'"); return 1; }
+                    if (! (PAIR(tail) && PAIR(T(tail))) ) { printf("Wrong syntax for 'if'"); return 1; }
                     PUSH(T(tail)); // list containing the true and false branches
                     PUSHINT(4);    // where to continue after evaluating condition
                     v = H(tail);   // the condition needs to be evaluated first
@@ -288,7 +308,7 @@ int run_evaluator(void)
                 }
                 else if (head==symbol_set)
                 {
-                    if (! (PAIR(tail) && SYMBOL(H(tail)) && PAIR(T(tail))) ) { writestring("Wrong syntax for 'set!'"); return 1; }
+                    if (! (PAIR(tail) && SYMBOL(H(tail)) && PAIR(T(tail))) ) { printf("Wrong syntax for 'set!'"); return 1; }
                     PUSH(H(tail));   // the symbol that needs to be set
                     PUSHINT(5);      // where to continue after evaluation
                     v = H(T(tail));
@@ -298,9 +318,9 @@ int run_evaluator(void)
                 else if (head==symbol_let)
                 {
                     Value vardef;
-                    if (!( PAIR(tail) && PAIR(T(tail)) && PAIR(H(tail)) )) { writestring("Wrong syntax for 'let'"); return 1; }
+                    if (!( PAIR(tail) && PAIR(T(tail)) && PAIR(H(tail)) )) { printf("Wrong syntax for 'let'"); return 1; }
                     vardef = H(H(tail));
-                    if (!( PAIR(vardef) && PAIR(T(vardef)) && SYMBOL(H(vardef)) )) { writestring("Wrong syntax for variable declarator in 'let'"); return 1; }                  
+                    if (!( PAIR(vardef) && PAIR(T(vardef)) && SYMBOL(H(vardef)) )) { printf("Wrong syntax for variable declarator in 'let'"); return 1; }                  
                     PUSH(T(tail));      // expressions to be evaluated later with the new bindings
                     PUSH(T(H(tail)));   // list of remaining variable definition blocks, if any
                     PUSH(H(vardef));    // symbol that will be added to environment
@@ -353,7 +373,7 @@ int run_evaluator(void)
             POP(tail);
             if (!( BOOL(v) && (v.basic.value.s==0) ))
             {
-                v = T(tail);
+                v = H(tail);
                 l = 1;
                 continue;    // proper tail-end recursion
             }
@@ -374,7 +394,7 @@ int run_evaluator(void)
         {
             Value sym;
             POP(sym);
-            if (setvalue(sym,v,environment)) { writestring("Undefined symbol "); writestring(getidentifier(sym)); return 1; }
+            if (setvalue(sym,v,environment)) { printf("Undefined symbol %s", getidentifier(sym)); return 1; }
             v = Empty;
             POPINT(l);
             continue;
@@ -391,7 +411,7 @@ int run_evaluator(void)
             {
                 Value vardef = H(varlist);
                 varlist = T(varlist);
-                if (!( PAIR(vardef) && PAIR(T(vardef)) && SYMBOL(H(vardef)) )) { writestring("Wrong syntax for variable declarator in 'let'"); return 1; }
+                if (!( PAIR(vardef) && PAIR(T(vardef)) && SYMBOL(H(vardef)) )) { printf("Wrong syntax for variable declarator in 'let'"); return 1; }
                 PUSH(varlist);       // remaining variable definition blocks    
                 PUSH(H(vardef));     // symbol that will be added to environment
                 PUSH(newenvironment);// the extended environment
@@ -442,34 +462,37 @@ int run_evaluator(void)
             func = H(arguments);
             arguments = T(arguments);            
             // call the function
-            if (BUILTIN(func) && func.basic.value.u == 0) // built-in function 'eval' with special handling
+            if (BUILTIN(func)) // some built-in function
             {
-                if (! PAIR(arguments) ) { writestring("'eval' expects 1 argument"); return 1; }
-                v = H(arguments);
-                l = 1;   // evaluate again
-                continue;
+                if (func.basic.value.u == 0) // built-in function 'eval' with special handling
+                {
+                    if (! PAIR(arguments) ) { printf("'eval' expects 1 argument"); return 1; }
+                    v = H(arguments);
+                    l = 1;   // evaluate again
+                    continue;
+                }
+                else if (func.basic.value.u == 1) // built-in function 'callcc' with special handling
+                {
+                    Value cc,qcc,qarg;
+                    if (! PAIR(arguments) ) { printf("'call/cc' expects 1 argument"); return 1; }
+                    // make continuation descriptor, which will be last argument for the function call
+                    v = np(symbol_CONTINUATION, s);
+                    // data needed for function evaluation that is immediately done by state 8
+                    PUSH(Empty);                 // tail. no more things to add to the argument list
+                    PUSH(nl1(H(arguments)));     // arguments preceeding the v
+                    PUSH(H(s));                  // lastarg.  just arguments again.
+                    l = 8;    // evaluate the function
+                    continue;
+               }
+                else  // 'normal' built-in function
+                {
+                    v = arguments;
+                    if ( (builtintable[func.basic.value.u])() != 0) { return 1; } // error from built-in function 
+                    POPINT(l);
+                    continue;
+                }
             }
-            else if (BUILTIN(func) && func.basic.value.u == 1) // built-in function 'callcc' with special handling
-            {
-                Value cc,qcc,qarg;
-                if (! PAIR(arguments) ) { writestring("'call/cc' expects 1 argument"); return 1; }
-                // make continuation descriptor
-                cc = nl2(symbol_CONTINUATION, s);
-                // construct a code sequence to call the function
-                qcc = nl2(symbol_quote, cc);
-                qarg = nl2(symbol_quote, H(arguments));
-                v = nl2(qarg,qcc);
-                l = 1;     // evaluate this sequence and continue with our own continuation
-                continue;
-            }
-            else if (BUILTIN(func)) // 'normal' built-in function
-            {
-                v = arguments;
-                if ( (builtintable[func.basic.value.u])() != 0) { return 1; } // error from built-in function 
-                POPINT(l);
-                continue;
-            }
-            else if ( PAIR(func) && (H(func))==symbol_LAMBDAFUNCTION ) // lambda function
+            else if ( PAIR(func) && (H(func))==symbol_LAMBDAFUNCTION && PAIR(T(func)) && PAIR(T(T(func))) ) // lambda function
             {
                 Value parameters;
                 PUSH(environment);       // later, need to switch back to original environment
@@ -478,7 +501,7 @@ int run_evaluator(void)
                 parameters = H(T(T(func)));  
                 while (PAIR(parameters))     // extend environment by parameters
                 {
-                    if (! PAIR(arguments)) { writestring("Too few arguments for function call"); return 1; }
+                    if (! PAIR(arguments)) { printf("Too few arguments for function call"); return 1; }
                     environment = np( np( H(parameters), H(arguments) ), environment );
                     parameters = T(parameters);
                     arguments = T(arguments);
@@ -487,24 +510,22 @@ int run_evaluator(void)
                 l = 2;              // evaluate the whole list
                 continue;  
             }
-            else if ( PAIR(func) && (H(func)==symbol_CONTINUATION) && PAIR(T(func)) )  // continuation descriptor  
+            else if ( PAIR(func) && (H(func)==symbol_CONTINUATION) )  // continuation descriptor  
             {            
-                Value cont = H(T(func));
-                Value res = PAIR(arguments) ? H(arguments) : Empty;
-                if (! EMPTY(cont))   // continuation still available 
+                Value cont = T(func);
+                if (! (EMPTY(cont)) )  // continuation still available 
                 {
-                    H(T(func)) = Empty;   // only use once
-                    T(T(func)) = res;
-                    v = Empty;
+                    T(func) = Empty;   // only use once
                     s = cont;
                 }
-                v = res;
+                v = PAIR(arguments) ? H(arguments) : Empty;                
                 POPINT(l);
                 continue;
-            }
+            }            
             else
             {
-                writestring("Calling non-procedure"); 
+                printf("Calling non-procedure"); 
+                writevalue(func);
                 return(1);       
             }
         }
@@ -529,7 +550,7 @@ Value evaluate_toplevel(Value x)
             if (SYMBOL(p0))   // define a global symbol
             {
                 v = H(T(tail));
-                if (run_evaluator()!=0) { writestring("\n"); return Undefined; }
+                if (run_evaluator()!=0) { printf("\n"); return Undefined; }
                 defineglobalvalue(p0, v);
                 return Undefined;
             }
@@ -539,13 +560,13 @@ Value evaluate_toplevel(Value x)
                 return Undefined;
             }
         }
-        writestring("Wrong syntax for 'define'\n");
+        printf("Wrong syntax for 'define'\n");
         return Undefined;
     }
     else 
     {
         v = x;
-        if (run_evaluator()!=0) { writestring("\n"); return Undefined; }
+        if (run_evaluator()!=0) { printf("\n"); return Undefined; }
         else { return v; }
     }
 }
