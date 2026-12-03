@@ -31,11 +31,11 @@ typedef struct Pair
 
 // Specifies tags for basic types (everything with no high bit is a Pair reference)
 #define TYPE_UNDEFINED 0x8000
-#define TYPE_EMPTY     0x8001
-#define TYPE_BOOL      0x8002
-#define TYPE_NUMBER    0x8003
-#define TYPE_SYMBOL    0x8004
-#define TYPE_BUILTIN   0x8005
+#define TYPE_EMPTY     0x8100
+#define TYPE_BOOL      0x8200
+#define TYPE_NUMBER    0x8300
+#define TYPE_SYMBOL    0x8400
+#define TYPE_BUILTIN   0x8500
 
 // convenience type checks
 #define UNDEFINED(v) ((v).basic.type==TYPE_UNDEFINED)
@@ -44,7 +44,13 @@ typedef struct Pair
 #define NUMBER(v) ((v).basic.type==TYPE_NUMBER)
 #define SYMBOL(v) ((v).basic.type==TYPE_SYMBOL)
 #define BUILTIN(v) ((v).basic.type==TYPE_BUILTIN)
-#define PAIR(v) (((v).basic.type & 0x8000)==0)
+
+// pairs that can be accesed by scheme code
+#define PAIR(v) (((v).basic.type & 0xF000)==0)
+// pairs for special purposes that are opaque for scheme code
+#define PROTECTIONBIT 0x4000
+#define PROTECTEDPAIR(v) (((v).basic.type & 0xF000)==PROTECTIONBIT)
+
 
 // convenient access methods
 #define H(v) ((v).pair->_0)
@@ -59,6 +65,7 @@ Value np(Value _0, Value _1);
 Value nl0(void);
 Value nl1(Value a);
 Value nl2(Value a, Value b);
+Value nb(unsigned int i);
 
 // memory management
 long int pairs_used(void);

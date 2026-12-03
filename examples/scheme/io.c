@@ -220,6 +220,10 @@ void writevalue(Value v)
                 }
                 putchar(')');
             }
+            else if PROTECTEDPAIR(v)
+            {
+                printf(EMPTY(H(v)) ? "#C:used" : "#C:waiting");
+            }
             else
             {
                 printf("?%04x%04x", v.basic.type, v.basic.value.u);

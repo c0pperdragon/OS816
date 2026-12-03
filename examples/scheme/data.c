@@ -118,6 +118,13 @@ Value nl2(Value a, Value b)
 {
     return np(a, nl1(b));
 }
+Value nb(unsigned int i)
+{
+    Value r;
+    r.basic.type = TYPE_BUILTIN;
+    r.basic.value.s = i;
+    return r;
+}
 
 // memory management
 long int pairs_used()

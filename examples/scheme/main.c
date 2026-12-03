@@ -25,11 +25,11 @@ int main(int arc, char** argv)
         if (!UNDEFINED(v)) 
         { 
             v = evaluate_toplevel(v);
-            if (! UNDEFINED(v) )
+            if (!UNDEFINED(v) )
             {
                 writevalue(v);
-                printf("\n");
             }
+            printf("\n");
         }
     }
     return 0;
