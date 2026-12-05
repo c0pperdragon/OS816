@@ -133,7 +133,7 @@ Value readvalue()
     if (c==QUOTE)
     {
         NEXT;
-        return nl2(getsymbol("quote"), readvalue());
+        return np(getsymbol("quote"), np(readvalue(), nl0()));
     }
     // parse a list
     else if (c=='(') 
@@ -155,7 +155,7 @@ Value readvalue()
             }
             else 
             {
-                Value n = nl1(readvalue());
+                Value n = np(readvalue(), nl0());
                 if (tail) { tail->_1 = n; }
                 else { head = n; }
                 tail = n.pair;
@@ -198,7 +198,7 @@ void writevalue(Value v)
             }
             break;
         case TYPE_BUILTIN:
-            printf ("#%ud", v.basic.value.u);
+            printf ("#%u", v.basic.value.u);
             break;        
         default:  // everything else is probably a non-empty list
             if PAIR(v)

@@ -28,8 +28,8 @@ int main(int arc, char** argv)
             if (!UNDEFINED(v) )
             {
                 writevalue(v);
+                printf("\n");
             }
-            printf("\n");
         }
     }
     return 0;

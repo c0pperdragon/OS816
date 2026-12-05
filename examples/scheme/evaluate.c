@@ -27,18 +27,19 @@ Value symbol_set;
 #define BUILTIN_CDR 5
 #define BUILTIN_CONS 6
 #define BUILTIN_LIST 7
-#define BUILTIN_SETCDR 8
-#define BUILTIN_PLUS 9
-#define BUILTIN_MINUS 10
-#define BUILTIN_MUL 11
-#define BUILTIN_LESS 12
-#define BUILTIN_LESSEQUAL 13
-#define BUILTIN_GREATER 14
-#define BUILTIN_GREATEREQUAL 15
-#define BUILTIN_NOT 16
-#define BUILTIN_DISPLAY 17
-#define BUILTIN_NEWLINE 18
-#define BUILTIN_EXIT 19
+#define BUILTIN_APPEND 8
+#define BUILTIN_SETCDR 9
+#define BUILTIN_PLUS 10
+#define BUILTIN_MINUS 11
+#define BUILTIN_MUL 12
+#define BUILTIN_LESS 13
+#define BUILTIN_LESSEQUAL 14
+#define BUILTIN_GREATER 15
+#define BUILTIN_GREATEREQUAL 16
+#define BUILTIN_NOT 17
+#define BUILTIN_DISPLAY 18
+#define BUILTIN_NEWLINE 19
+#define BUILTIN_EXIT 20
 
 
 void initialize_symbols(void)
@@ -53,13 +54,13 @@ void initialize_symbols(void)
         Number[i].basic.value.s = i; 
     } 
     symbol_quote = getsymbol("quote");
-    symbol_LAMBDAFUNCTION = getsymbol("\243");
     symbol_define = getsymbol("define");
     symbol_lambda = getsymbol("lambda");
     symbol_if = getsymbol("if");
     symbol_begin = getsymbol("begin");
     symbol_let = getsymbol("let");
     symbol_set = getsymbol("set!");
+    symbol_LAMBDAFUNCTION = getsymbol("\243");
     
     // link up the built-in functions
     defineglobalvalue(getsymbol("eval"), nb(BUILTIN_EVAL));
@@ -71,6 +72,7 @@ void initialize_symbols(void)
     defineglobalvalue(getsymbol("cdr"), nb(BUILTIN_CDR));
     defineglobalvalue(getsymbol("cons"), nb(BUILTIN_CONS));
     defineglobalvalue(getsymbol("list"), nb(BUILTIN_LIST));
+    defineglobalvalue(getsymbol("append"), nb(BUILTIN_APPEND));
     defineglobalvalue(getsymbol("set-cdr!"), nb(BUILTIN_SETCDR));
     defineglobalvalue(getsymbol("+"), nb(BUILTIN_PLUS));
     defineglobalvalue(getsymbol("-"), nb(BUILTIN_MINUS));
@@ -95,15 +97,18 @@ int onlysymbols(Value list)
     return 1;
 }
 
+Value stack[10000]; // stack overflow will crash the machine
+
 Value evaluate(Value v)
 {
-#define POP(x) x=H(s);s=T(s)
-#define POPINT(x) x=H(s).basic.value.s;s=T(s)
-#define PUSH(x) s=np(x,s)
-#define PUSHINT(x) s=np(Number[x],s)
+#define POP(x) x=*(--s)
+#define POPINT(x) x=(*(--s)).basic.value.s
+#define PUSH(x) *(s++)=x
+#define PUSHINT(x) *(s++)=Number[x]
     Value environment = Empty;  // current variable environment
-    Value s = np(Number[0],Empty);   // stack structure used by operations to know where to continue 
+    Value* s = stack;
     int l = 1; // initial state of the state machine    
+    PUSHINT(0);
     for (;;)   // run until hitting the prepared '0' on the stack
     {
       switch(l)          
@@ -124,7 +129,7 @@ Value evaluate(Value v)
             {                
                 Value head = H(v);
                 Value tail = T(v);
-                // some syntax contructs start with a hardcoded symbol
+                // syntax contructs start with a specific well-known symbol
                 if (head==symbol_quote) 
                 {
                     if (! PAIR(tail)) { printf("Wrong syntax for 'quote'"); goto error; }
@@ -179,17 +184,13 @@ Value evaluate(Value v)
                     l = 1;
                     continue;
                 }
-                // other functions evaluate all parameters before the call                
-                else 
-                {                    
-                    PUSH(tail);     // tail
-                    PUSH(Empty);    // arguments
-                    PUSH(Empty);    // lastarg
-                    PUSHINT(7);      // second state of general function argument evaluation
-                    v = head;
-                    l = 1;
-                    continue;
-                }
+                // normal functions evaluate all parameters before the call                
+                PUSHINT(0);        // number of arguments already on the stack
+                PUSH(tail);        // tail
+                PUSHINT(7);        // second state of general function argument evaluation
+                v = head;
+                l = 1;
+                continue;
             }
             // everything else just evaluates to itself
             else 
@@ -233,8 +234,8 @@ Value evaluate(Value v)
             }
             else if (PAIR(T(tail))) 
             {
-                v = T(tail);  
-                l = 2;
+                v = H(T(tail));  
+                l = 1;
                 continue;    // proper tail-end recursion
             }
             else
@@ -286,35 +287,26 @@ Value evaluate(Value v)
         }
         case 7:    // second part of general function evaluation
         {
-            Value lastarg,arguments,tail,func;
-            POP(lastarg);
-            POP(arguments);
+            Value tail,func;
+            Value* start;
+            int numargs;
             POP(tail);
-            // collect function and arguments
-            if EMPTY(arguments) 
-            {
-                arguments = nl1(v);
-                lastarg = arguments;
-            }
-            else
-            {
-                T(lastarg)= nl1(v);
-                lastarg = T(lastarg);
-            }
-            // if need to evaluate more arguments (pass variables through stack)
-            if (PAIR(tail))
-            {
+            POPINT(numargs);
+            numargs++;
+            PUSH(v);
+            // if need to evaluate more arguments
+            if (PAIR(tail)) {
+                PUSHINT(numargs);
                 PUSH(T(tail));
-                PUSH(arguments);
-                PUSH(lastarg);
+                PUSHINT(7);
                 v = H(tail);
-                PUSHINT(7);  // continue with this state
                 l = 1;
                 continue;
             }
-            // seperate out the function object and the arguments
-            func = H(arguments);
-            arguments = T(arguments);            
+            // where the arguments are located on the stack
+            start = s - (unsigned int) numargs;
+            // seperate out the function object
+            func = *start;
             // call the function
             if (BUILTIN(func))  
             {
@@ -323,197 +315,254 @@ Value evaluate(Value v)
               {
                 case BUILTIN_EVAL:
                 {
-                    if (! PAIR(arguments) ) { printf("'eval' expects 1 argument"); goto error; }
-                    v = H(arguments);
+                    if (numargs<2) { printf("'eval' expects 1 argument"); goto error; }
+                    v = start[1];
+                    s = start;
                     l = 1;   // evaluate again
                     continue;
                 }
                 case BUILTIN_CALLCC:
                 {
-                    Value cc,qcc,qarg;
-                    if (! PAIR(arguments) ) { printf("'call/cc' expects 1 argument"); goto error; }
-                    // make continuation descriptor, which will be last argument for the function call
-                    v = np(s, environment);
+                    Value calltarget,storedstack;
+                    int i;
+                    if (numargs<2) { printf("'call/cc' expects 1 argument"); goto error; }
+                    calltarget = start[1];    // what to call
+                    s = start;                    
+                    // transform the current stack to a scheme list for later use (clearing the stack in the process)
+                    storedstack = Empty;
+                    for (i=s-stack; i>0; i--) 
+                    {
+                        Value e;
+                        POP(e);
+                        storedstack = np(e, storedstack);
+                    }
+                    // make continuation descriptor, which will also be last argument for the function call
+                    v = np(storedstack,environment);
                     v.basic.type |= PROTECTIONBIT;
-                    // insert intermediate state to consume continuation descriptor if method returned normally
+                    // add state to the stack for calling the continuation
                     PUSH(v);
-                    PUSHINT(8);
+                    PUSHINT(i);
                     // data needed for function evaluation that is immediately done by state 7
-                    PUSH(Empty);                 // tail. no more things to add to the argument list
-                    PUSH(nl1(H(arguments)));     // arguments preceeding the v
-                    PUSH(H(s));                  // lastarg.  just arguments again.
-                    l = 7;    // evaluate the function
+                    PUSH(calltarget);       // function to be called
+                    PUSHINT(1);             // the function is currently the only argument on the stack
+                    PUSH(Empty);            // tail. no more things to add to the argument list
+                    l = 7;     // evaluate the function
                     continue;
                 }
                 case BUILTIN_NULL:
                 {
-                    if (!PAIR(arguments)) { printf("Need argument for 'null?'"); goto error; }
-                    v.basic.value.u = EMPTY(H(arguments)) ? 1 : 0;
+                    if (numargs<2) { printf("Need argument for 'null?'"); goto error; }
+                    v.basic.value.u = EMPTY(start[1]) ? 1 : 0;
                     v.basic.type = TYPE_BOOL;
+                    s = start;
                     POPINT(l);
                     continue;
                 }
                 case BUILTIN_PAIR:
                 {
-                    if (!PAIR(arguments)) { printf("Need argument for 'pair?'"); goto error; }
-                    v.basic.value.u = PAIR(H(arguments)) ? 1 : 0;
+                    if (numargs<2) { printf("Need argument for 'pair?'"); goto error; }
+                    v.basic.value.u = PAIR(start[1]) ? 1 : 0;
                     v.basic.type = TYPE_BOOL;
+                    s = start;
                     POPINT(l);
                     continue;
                 }
                 case BUILTIN_CAR:
                 {
-                    if (!PAIR(arguments)) { printf("Need argument for 'car'"); goto error; }
-                    if (!PAIR(H(arguments))) { printf("Argument for 'car' must be a pair"); goto error; }
-                    v = H(H(arguments));
+                    if (numargs<2) { printf("Need argument for 'car'"); goto error; }
+                    if (!PAIR(start[1])) { printf("Argument for 'car' must be a pair"); goto error; }
+                    v = H(start[1]);
+                    s = start;
                     POPINT(l);
                     continue;
                 }
                 case BUILTIN_CDR:
                 {
-                    if (!PAIR(arguments)) { printf("Need argument for 'cdr'"); goto error; }
-                    if (!PAIR(H(arguments))) { printf("Argument for 'cdr' must be a pair"); goto error; }
-                    v = T(H(arguments));
+                    if (numargs<2) { printf("Need argument for 'cdr'"); goto error; }
+                    if (!PAIR(start[1])) { printf("Argument for 'cdr' must be a pair"); goto error; }
+                    v = T(start[1]);
+                    s = start;
                     POPINT(l);
                     continue;
                 }
                 case BUILTIN_CONS:
                 {
-                    if (!PAIR(arguments) || !PAIR(T(arguments))) { printf("Need 2 arguments for 'cons'"); goto error; }
-                    v = np(H(arguments), H(T(arguments)));
+                    if (numargs<3) { printf("Need 2 arguments for 'cons'"); goto error; }
+                    v = np(start[1], start[2]);
+                    s = start;
                     POPINT(l);
                     continue;
                 }
                 case BUILTIN_LIST:
                 {
-                    if (PAIR(arguments))  // only do something, if having any parameters at all
+                    int i;
+                    v = Empty;
+                    for (i=numargs-1; i>=1; i--)
                     {
-                        // make a copy, so the original parameter list can be recycled
-                        Value latest = nl1(H(arguments));
-                        Value tail = T(arguments);
-                        v = latest;
-                        while (PAIR(tail))
-                        {
-                            Value new = nl1(H(tail));
-                            tail = T(tail);
-                            T(latest) = new;
-                            latest = new;
-                        }
+                        v = np(start[i],v);
                     }
-                    else
-                    {
-                        v = Empty;
-                    }
+                    s = start;
                     POPINT(l);
                     continue;
                 }
+                case BUILTIN_APPEND:
+                {
+                    if (numargs<2) 
+                    {
+                        v = Empty;
+                    }
+                    else if (numargs<3)
+                    {
+                        v = start[1];
+                    }
+                    else
+                    {   
+                        Value head = Empty;
+                        Value last = Empty;
+                        int i;
+                        for (i=1; i<numargs-1; i++)
+                        {
+                            Value p = start[i];
+                            while (PAIR(p)) 
+                            {
+                                if (EMPTY(head)) 
+                                {
+                                    head = np(H(p), Empty);
+                                    last = head;
+                                }
+                                else
+                                {
+                                    T(last) = np(H(p),Empty);
+                                    last = T(last);
+                                }
+                                p = T(p);
+                            }
+                        }
+                        if (EMPTY(head)) 
+                        {
+                            v = start[numargs-1];
+                        }
+                        else
+                        {
+                            T(last) = start[numargs-1];
+                            v = head;
+                        }
+                    }
+                    s = start;
+                    POPINT(l);
+                    continue;                    
+                }
                 case BUILTIN_SETCDR:
                 {
-                    if (!PAIR(arguments) || !PAIR(T(arguments))) { printf("Need 2 arguments for 'set-cdr!'"); goto error; }
-                    if (!PAIR(H(arguments))) { printf("First argument for 'set-cdr!' must be a pair"); goto error; }
-                    T(H(arguments)) = H(T(arguments));
+                    if (numargs<3) { printf("Need 2 arguments for 'set-cdr!'"); goto error; }
+                    if (!PAIR(start[1])) { printf("First argument for 'set-cdr!' must be a pair"); goto error; }
+                    T(start[1]) = start[2];
                     v = Empty;
+                    s = start;
                     POPINT(l);
                     continue;
                 }
                 case BUILTIN_PLUS:
                 {
-                    Value rem = arguments;
-                    int sum = 0;
-                    while (PAIR(rem))
-                    {
-                        if (!NUMBER(H(rem))) { printf("Number expected for '+'"); goto error; }
-                        sum += H(rem).basic.value.s;
-                        rem = T(rem);
-                    }
+                    int i;
                     v.basic.type = TYPE_NUMBER;
-                    v.basic.value.s = sum;
+                    v.basic.value.s = 0;
+                    for (i=1; i<numargs; i++)
+                    {
+                        if (!NUMBER(start[i])) { printf("Number expected for '+'"); goto error; }
+                        v.basic.value.s += start[i].basic.value.s;
+                    }
+                    s = start;
                     POPINT(l);
                     continue;
                 }
                 case BUILTIN_MINUS:
                 {
-                    Value rem = arguments;
-                    int sum = 0;
+                    int i;
                     int foundone = 0;
-                    while (PAIR(rem))
+                    v.basic.type = TYPE_NUMBER;
+                    v.basic.value.s = 0;
+                    for (i=1; i<numargs; i++)
                     {
-                        if (!NUMBER(H(rem))) { printf("Number expected for '-'"); goto error; }
-                        if (!foundone) { sum = H(rem).basic.value.s; }
-                        else { sum -= H(rem).basic.value.s; }
+                        if (!NUMBER(start[i])) { printf("Number expected for '-'"); goto error; }
+                        if (!foundone) { v.basic.value.s = start[i].basic.value.s; }
+                        else { v.basic.value.s -= start[i].basic.value.s; }
                         foundone = 1;
-                        rem = T(rem);
                     }
                     if (!foundone) { printf("At least one argument expected for '-'"); goto error; }        
-                    v.basic.type = TYPE_NUMBER;
-                    v.basic.value.s = sum;
+                    s = start;
                     POPINT(l);
                     continue;
                 }
                 case BUILTIN_MUL:
                 {
-                    Value rem = arguments;
-                    int prod = 1;
-                    while (PAIR(rem))
-                    {
-                        if (!NUMBER(H(rem))) { printf("Number expected for '*'"); goto error; }
-                        prod *= H(rem).basic.value.s;
-                        rem = T(rem);
-                    }
+                    int i;
                     v.basic.type = TYPE_NUMBER;
-                    v.basic.value.s = prod;
+                    v.basic.value.s = 1;
+                    for (i=1; i<numargs; i++)
+                    {
+                        if (!NUMBER(start[i])) { printf("Number expected for '*'"); goto error; }
+                        v.basic.value.s *= start[i].basic.value.s;
+                    }
+                    s = start;
                     POPINT(l);
                     continue;
                 }
                 case BUILTIN_LESS:
                 {
-                    if (!PAIR(arguments) || !PAIR(T(arguments))) { printf("Need 2 arguments for '<'"); goto error; }
-                    if (!NUMBER(H(arguments)) || !NUMBER(H(T(arguments)))) { printf("Need numbers for '<'"); goto error; }
-                    v.basic.value.u = (H(arguments).basic.value.s < H(T(arguments)).basic.value.s) ? 1 : 0;
+                    if (numargs<3) { printf("Need 2 arguments for '<'"); goto error; }
+                    if (!NUMBER(start[1]) || !NUMBER(start[2])) { printf("Need numbers for '<'"); goto error; }
                     v.basic.type = TYPE_BOOL;
+                    v.basic.value.u = (start[1].basic.value.s < start[2].basic.value.s) ? 1 : 0;
+                    s = start;
                     POPINT(l);
                     continue;
                 }
                 case BUILTIN_LESSEQUAL:
                 {
-                    if (!PAIR(arguments) || !PAIR(T(arguments))) { printf("Need 2 arguments for '<='"); goto error; }
-                    if (!NUMBER(H(arguments)) || !NUMBER(H(T(arguments)))) { printf("Need numbers for '<='"); goto error; }
-                    v.basic.value.u = (H(arguments).basic.value.s <= H(T(arguments)).basic.value.s) ? 1 : 0;
+                    if (numargs<3) { printf("Need 2 arguments for '<='"); goto error; }
+                    if (!NUMBER(start[1]) || !NUMBER(start[2])) { printf("Need numbers for '<='"); goto error; }
                     v.basic.type = TYPE_BOOL;
+                    v.basic.value.u = (start[1].basic.value.s <= start[2].basic.value.s) ? 1 : 0;
+                    s = start;
                     POPINT(l);
                     continue;
                 }
                 case BUILTIN_GREATER:
                 {
-                    if (!PAIR(arguments) || !PAIR(T(arguments))) { printf("Need 2 arguments for '>'"); goto error; }
-                    if (!NUMBER(H(arguments)) || !NUMBER(H(T(arguments)))) { printf("Need numbers for '>'"); goto error; }
-                    v.basic.value.u = (H(arguments).basic.value.s > H(T(arguments)).basic.value.s) ? 1 : 0;
+                    if (numargs<3) { printf("Need 2 arguments for '>'"); goto error; }
+                    if (!NUMBER(start[1]) || !NUMBER(start[2])) { printf("Need numbers for '>'"); goto error; }
                     v.basic.type = TYPE_BOOL;
+                    v.basic.value.u = (start[1].basic.value.s > start[2].basic.value.s) ? 1 : 0;
+                    s = start;
                     POPINT(l);
                     continue;
                 }
                 case BUILTIN_GREATEREQUAL:
                 {
-                    if (!PAIR(arguments) || !PAIR(T(arguments))) { printf("Need 2 arguments for '>='"); goto error; }
-                    if (!NUMBER(H(arguments)) || !NUMBER(H(T(arguments)))) { printf("Need numbers for '>='"); goto error; }
-                    v.basic.value.u = (H(arguments).basic.value.s >= H(T(arguments)).basic.value.s) ? 1 : 0;
+                    if (numargs<3) { printf("Need 2 arguments for '>='"); goto error; }
+                    if (!NUMBER(start[1]) || !NUMBER(start[2])) { printf("Need numbers for '>='"); goto error; }
                     v.basic.type = TYPE_BOOL;
+                    v.basic.value.u = (start[1].basic.value.s >= start[2].basic.value.s) ? 1 : 0;
+                    s = start;
                     POPINT(l);
                     continue;
                 }
                 case BUILTIN_NOT:
                 {
-                    if (!PAIR(arguments)) { printf("Need argument for 'not'"); goto error; }
-                    v.basic.value.u = (BOOL(H(arguments)) && (H(arguments).basic.value.u==0)) ? 1 : 0;
+                    if (numargs<2) { printf("Need argument for 'not'"); goto error; }
                     v.basic.type = TYPE_BOOL;
+                    v.basic.value.u = (BOOL(start[1]) && start[1].basic.value.u==0) ? 1 : 0;
+                    s = start;
                     POPINT(l);
                     continue;
                 }
                 case BUILTIN_DISPLAY:
                 {
-                    if (!PAIR(arguments)) { printf("Need argument for 'display'"); goto error; }   
-                    writevalue(H(arguments));
+                    if (numargs<2) { printf("Need argument for 'display'"); goto error; }   
+                    writevalue(start[1]);
                     v = Empty;
+                    s = start;
                     POPINT(l);
                     continue;
                 }
@@ -521,6 +570,7 @@ Value evaluate(Value v)
                 {
                     printf("\n");
                     v = Empty;
+                    s = start;
                     POPINT(l);
                     continue;
                 }
@@ -528,6 +578,7 @@ Value evaluate(Value v)
                 {
                     exit(0);
                     v = Empty;
+                    s = start;
                     POPINT(l);
                     continue;
                 }
@@ -540,31 +591,38 @@ Value evaluate(Value v)
             // -- calling lambda function
             else if ( PAIR(func) && (H(func))==symbol_LAMBDAFUNCTION && PAIR(T(func)) && PAIR(T(T(func))) ) 
             {
-                Value parameters;
-                PUSH(environment);       // later, need to switch back to original environment
-                PUSHINT(9);
-                environment = H(T(func));    // use environment of the function definition
-                parameters = H(T(T(func)));  
+                int i = 1;
+                Value originalenvironment = environment;
+                Value parameters = H(T(T(func)));
+                environment = H(T(func));   // use environment of the function definition
                 while (PAIR(parameters))     // extend environment by parameters
                 {
-                    if (! PAIR(arguments)) { printf("Too few arguments for function call"); goto error; }
-                    environment = np( np( H(parameters), H(arguments) ), environment );
+                    if (i>=numargs) { printf("Too few arguments for function call"); goto error; }
+                    environment = np( np(H(parameters), start[i]), environment );
                     parameters = T(parameters);
-                    arguments = T(arguments);
+                    i=i+1;
                 }
                 v = T(T(T(func)));
-                l = 2;              // evaluate the whole list
+                s = start;
+                PUSH(originalenvironment);  // later, need to switch back to original environment
+                PUSHINT(9);
+                l = 2;                // evaluate the whole list
                 continue;  
             }
             // -- calling continuation descriptor  
             else if ( PROTECTEDPAIR(func) )  
             {            
-                Value cont = H(func);
-                if ( EMPTY(cont) ) { printf("Continuation can only be activated once"); goto error; }  
-                H(func) = Empty; // do not use again
-                s = cont;
+                Value storedstack = H(func);
                 environment = T(func);
-                v = PAIR(arguments) ? H(arguments) : Empty;                
+                if (EMPTY(storedstack)) { printf("Continuation can only be activated once"); goto error; }
+                H(func) = Empty;
+                s = stack; // restore stack from stored data
+                v = numargs>=2 ? start[1] : Empty;                
+                while (! (EMPTY(storedstack)))
+                {
+                    PUSH(H(storedstack));
+                    storedstack = T(storedstack);
+                }
                 POPINT(l);
                 continue;
             }            
@@ -575,12 +633,20 @@ Value evaluate(Value v)
                 goto error;       
             }
         }
-        case 8:      // intermediate state to consume unused continuation descriptor
+        case 8:   // state on bottom of stack to activate a continuation
         {
-            Value cc;
-            POP(cc); 
-            if (EMPTY(H(cc)) ) { printf("Continuation can only be activated once"); goto error; }
-            H(cc) = Empty;
+            Value cont;
+            Value storedstack;
+            POP(cont);
+            storedstack = H(cont);
+            if (EMPTY(storedstack)) { printf("Continuation can only be activated once"); goto error; }
+            H(cont) = Empty;
+            s=stack;      // restore stack from stored data
+            while (! (EMPTY(storedstack) )) 
+            {
+                PUSH(H(storedstack));
+                storedstack = T(storedstack);
+            }
             POPINT(l);
             continue;          
         }            
@@ -597,6 +663,7 @@ Value evaluate(Value v)
       }
     }
   error:
+    printf("\n");
     return Undefined;
 }
 

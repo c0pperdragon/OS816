@@ -63,8 +63,6 @@ unsigned char* getidentifier(Value symbol);
 // create a new pair on the heap
 Value np(Value _0, Value _1);
 Value nl0(void);
-Value nl1(Value a);
-Value nl2(Value a, Value b);
 Value nb(unsigned int i);
 
 // memory management

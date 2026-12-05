@@ -104,20 +104,6 @@ Value nl0(void)
     v.basic.type = TYPE_EMPTY;
     return v;
 }
-Value nl1(Value a)
-{
-    Value v;
-    if (pairbufferremaining<1) { allocate_more_pairs(); }
-    v.pair = pairbufferptr++;
-    pairbufferremaining--;
-    v.pair->_0 = a;
-    v.pair->_1.basic.type = TYPE_EMPTY;
-    return v;    
-}
-Value nl2(Value a, Value b)
-{
-    return np(a, nl1(b));
-}
 Value nb(unsigned int i)
 {
     Value r;
