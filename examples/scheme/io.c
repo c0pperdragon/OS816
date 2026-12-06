@@ -118,6 +118,8 @@ Value readvalue()
 {
     int start;
     unsigned char c;
+    Value empty;
+    empty.basic.type=TYPE_EMPTY;
     
     // skip whitespaces or illegal characters
     THIS;
@@ -137,14 +139,15 @@ Value readvalue()
         NEXT;
         v.basic.type = TYPE_SYMBOL;
         v.basic.value.u = getsymbol("quote");
-        return np(v, np(readvalue(), nl0()));
+        return np(v, np(readvalue(), empty));
     }
     // parse a list
     else if (c=='(') 
     {
-        Value head = nl0();
+        Value head;
         Pair* tail = NULL;
         int founddot = 0;
+        head.basic.type = TYPE_EMPTY;
         NEXT;
         while (c!=')')
         {
@@ -159,7 +162,7 @@ Value readvalue()
             }
             else 
             {
-                Value n = np(readvalue(), nl0());
+                Value n = np(readvalue(), empty);
                 if (tail) { tail->_1 = n; }
                 else { head = n; }
                 tail = n.pair;

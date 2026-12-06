@@ -120,12 +120,15 @@ int onlysymbols(Value list)
 
 Value stack[10000]; // any stack overflow will crash the machine
 
-Value evaluate(Value v)
-{
 #define POP() (*(--s))
 #define POPINT() ((*(--s)).basic.value.s)
 #define PUSH(x) *(s++)=x
 #define PUSHINT(x) *(s++)=Number[x]
+#define RECYCLE(p) H(p)=Empty;T(p)=recycler;recycler=p
+#define MAKEPAIR(p,h,t) if(EMPTY(recycler)){p=newpair();}else{p=recycler;recycler=T(recycler);}H(p)=h;T(p)=t
+
+Value evaluate(Value v)
+{
     Value recycler = Empty;     // list of pairs that can already be reused
     Value environment = Empty;  // current variable environment
     Value* s = stack;
@@ -179,8 +182,22 @@ Value evaluate(Value v)
                     }
                     else if (head.basic.value.u==symbol_lambda)   // define a lambda function
                     {
+                        Value e;
                         if (!( PAIR(tail) && PAIR(T(tail)) && onlysymbols(H(tail)) )) { printf("Wrong syntax for 'lambda'"); goto error; }
-                        v = np(Lambdafunction, np(environment, np(H(tail), T(tail)) ));   
+                        // when a lambda is created on this enviroment, the environment (and all parents) can no longer be recycled
+                        for (e=environment; !EMPTY(e); e=T(e))
+                        {
+                            Value binding = H(e);
+                            if (PAIR(H(binding))) { break; } // when already marked as non-recycleable, the parents are already marked also
+                            else 
+                            {
+                                Value markedsymbol;
+                                MAKEPAIR(markedsymbol,H(binding),Empty);
+                                H(binding) = markedsymbol;
+                            }
+                        }
+                        MAKEPAIR(e, environment, tail);
+                        MAKEPAIR(v, Lambdafunction, e);   
                         l=POPINT();
                         continue;
                     } 
@@ -315,8 +332,11 @@ Value evaluate(Value v)
             Value newenvironment = POP();// possibly already extended environment
             Value sym = POP();           // the symbol that is set
             Value varlist = POP();       // list of the remaining variable definition blocks 
-                                     // list of expressions to be evaluated remains on the stack            
-            newenvironment = np( np(sym, v), newenvironment );  // extend the new environment
+                                     // list of expressions to be evaluated remains on the stack  
+            Value p,binding;
+            MAKEPAIR(binding, sym,v);           // extend the new environment
+            MAKEPAIR(p, binding, newenvironment);            
+            newenvironment = p;                   
             if (PAIR(varlist))  // have more variables to initialize
             {
                 Value vardef = H(varlist);
@@ -386,10 +406,12 @@ Value evaluate(Value v)
                         for (i=s-stack; i>0; i--) 
                         {
                             Value e = POP();
-                            storedstack = np(e, storedstack);
+                            Value s2;
+                            MAKEPAIR(s2,e,storedstack);
+                            storedstack = s2;
                         }
                         // make continuation descriptor, which will also be last argument for the function call
-                        v = np(storedstack,environment);
+                        MAKEPAIR(v,storedstack,environment);
                         v.basic.type |= PROTECTIONBIT;
                         // add state to the stack for calling the continuation
                         PUSH(v);
@@ -432,7 +454,7 @@ Value evaluate(Value v)
                     case BUILTIN_CONS:
                     {
                         if (numargs<3) { printf("Need 2 arguments for 'cons'"); goto error; }
-                        v = np(start[1], start[2]);
+                        MAKEPAIR(v, start[1], start[2]);
                         break;
                     }
                     case BUILTIN_LIST:
@@ -441,7 +463,9 @@ Value evaluate(Value v)
                         v = Empty;
                         for (i=numargs-1; i>=1; i--)
                         {
-                            v = np(start[i],v);
+                            Value p;
+                            MAKEPAIR(p, start[i],v);
+                            v = p;
                         }
                         break;
                     }
@@ -467,13 +491,15 @@ Value evaluate(Value v)
                                 {
                                     if (EMPTY(head)) 
                                     {
-                                        head = np(H(p), Empty);
+                                        MAKEPAIR(head, H(p), Empty);
                                         last = head;
                                     }
                                     else
                                     {
-                                        T(last) = np(H(p),Empty);
-                                        last = T(last);
+                                        Value q;
+                                        MAKEPAIR(q, H(p), Empty);
+                                        T(last) = q;
+                                        last = q;
                                     }
                                     p = T(p);
                                 }
@@ -615,8 +641,12 @@ Value evaluate(Value v)
                 environment = H(T(func));   // use environment of the function definition
                 while (PAIR(parameters))     // extend environment by parameters
                 {
+                    Value binding;
+                    Value node;
                     if (i>=numargs) { printf("Too few arguments for function call"); goto error; }
-                    environment = np( np(H(parameters), start[i]), environment );
+                    MAKEPAIR(binding, H(parameters), start[i]);   // use or reuse some pairs 
+                    MAKEPAIR(node, binding, environment);
+                    environment = node;
                     parameters = T(parameters);
                     i=i+1;
                 }
@@ -634,12 +664,14 @@ Value evaluate(Value v)
                 environment = T(func);
                 if (EMPTY(storedstack)) { printf("Continuation can only be activated once"); goto error; }
                 H(func) = Empty;
-                s = stack; // restore stack from stored data
+                s = stack; // restore stack from stored data, which can then be recycled
                 v = numargs>=2 ? start[1] : Empty;                
                 while (! (EMPTY(storedstack)))
                 {
+                    Value p = storedstack;
                     PUSH(H(storedstack));
                     storedstack = T(storedstack);
+                    RECYCLE(p);
                 }
                 l=POPINT();
                 continue;
@@ -659,18 +691,34 @@ Value evaluate(Value v)
             storedstack = H(cont);
             if (EMPTY(storedstack)) { printf("Continuation can only be activated once"); goto error; }
             H(cont) = Empty;
-            s=stack;      // restore stack from stored data
+            s=stack;      // restore stack from stored data, which can then be recycled
             while (! (EMPTY(storedstack) )) 
             {
+                Value p = storedstack;
                 PUSH(H(storedstack));
                 storedstack = T(storedstack);
+                RECYCLE(p);
             }
             l=POPINT();
             continue;          
         }            
         case 9:      // intermediate state to switch back to a previous environment
         {
-            environment=POP();
+            Value target=POP();
+            // roll back environment and recycle pairs
+            while (environment!=target)
+            {
+                Value binding = H(environment);
+                Value tail = T(environment);
+                if (PAIR(H(binding))) // this signifies that the binding may have leaked and must not be recycled
+                { 
+                    environment = target;  // stop recycling and go straight to target
+                    break; 
+                }
+                RECYCLE(binding);
+                RECYCLE(environment);
+                environment = tail;
+            }
             l=POPINT();
             continue;
         }

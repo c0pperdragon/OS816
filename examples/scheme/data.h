@@ -61,8 +61,8 @@ unsigned int getsymbol(unsigned char* identifier);
 unsigned char* getidentifier(unsigned int symbolindex);
 
 // create a new pair on the heap
+Value newpair(void);
 Value np(Value _0, Value _1);
-Value nl0(void);
 Value nb(unsigned int i);
 
 // memory management

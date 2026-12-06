@@ -81,20 +81,21 @@ void allocate_more_pairs(void)
     if (!pairbufferptr) { exit(0); }    
     pairsallocated += 128;
 }
-Value np(Value _0, Value _1)
+Value newpair()
 {
     Value v;
     if (pairbufferremaining<1) { allocate_more_pairs(); }
     v.pair = pairbufferptr++;
     pairbufferremaining--;
-    v.pair->_0 = _0;
-    v.pair->_1 = _1;
+    v.pair->_0.basic.type = TYPE_EMPTY;
+    v.pair->_1.basic.type = TYPE_EMPTY;
     return v;
 }
-Value nl0(void)
+Value np(Value _0, Value _1)
 {
-    Value v;
-    v.basic.type = TYPE_EMPTY;
+    Value v = newpair();
+    v.pair->_0 = _0;
+    v.pair->_1 = _1;
     return v;
 }
 Value nb(unsigned int i)
