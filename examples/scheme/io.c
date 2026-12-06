@@ -104,7 +104,8 @@ Value parsebasicvalue(unsigned char* txt, int len)
     {
         char tmp = txt[len];
         txt[len] = '\0'; // temporarily insert string delimiter
-        v = getsymbol(txt); 
+        v.basic.type = TYPE_SYMBOL;
+        v.basic.value.u = getsymbol(txt); 
         txt[len] = tmp;
     }
     return v;
@@ -132,8 +133,11 @@ Value readvalue()
     // found quotation mark as shortcut for (quote .. )
     if (c==QUOTE)
     {
+        Value v;
         NEXT;
-        return np(getsymbol("quote"), np(readvalue(), nl0()));
+        v.basic.type = TYPE_SYMBOL;
+        v.basic.value.u = getsymbol("quote");
+        return np(v, np(readvalue(), nl0()));
     }
     // parse a list
     else if (c=='(') 
@@ -194,7 +198,7 @@ void writevalue(Value v)
             break;
         case TYPE_SYMBOL: 
             {
-                printf("%s",(getidentifier(v)));
+                printf("%s",(getidentifier(v.basic.value.u)));
             }
             break;
         case TYPE_BUILTIN:

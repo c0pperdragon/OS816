@@ -35,12 +35,13 @@ SymbolEntry* symboltable = NULL;
 unsigned int symboltablelength = 0;
 unsigned int symboltableused = 0;
 
-Value getsymbol(unsigned char* identifier)
+unsigned int getsymbol(unsigned char* identifier)
 {
-    unsigned int idx=0;
+    unsigned char* newi;
+    unsigned int idx;
     for (idx=0; idx<symboltableused; idx++)
     {
-        if (strcmp(identifier, symboltable[idx].identifier)==0) { goto done; }
+        if (strcmp(identifier, symboltable[idx].identifier)==0) { return idx; }
     }
     if (symboltableused>=symboltablelength)
     {
@@ -53,26 +54,18 @@ Value getsymbol(unsigned char* identifier)
         symboltable = newtable;
         symboltablelength = newlength;
     }
-    {
-        unsigned char* newi = checkedalloc(strlen(identifier)+1);
-        strcpy(newi, identifier);
-        idx = symboltableused;
-        symboltable[idx].identifier = newi;
-        symboltable[idx].value.basic.type = TYPE_UNDEFINED;
-        symboltableused++;
-    }
-    done:
-    { 
-        Value v;
-        v.basic.type = TYPE_SYMBOL;
-        v.basic.value.u = idx;
-        return v;
-    }
+    newi = checkedalloc(strlen(identifier)+1);
+    strcpy(newi, identifier);
+    idx = symboltableused;
+    symboltable[idx].identifier = newi;
+    symboltable[idx].value.basic.type = TYPE_UNDEFINED;
+    symboltableused++;
+    return idx;
 }
 
-unsigned char* getidentifier(Value symbol)
+unsigned char* getidentifier(unsigned int symbolindex)
 {
-    return symboltable[symbol.basic.value.u].identifier;
+    return symboltable[symbolindex].identifier;
 }
 
 
@@ -118,47 +111,12 @@ long int pairs_used()
     return pairsallocated - pairbufferremaining;
 }
 
-// access the global or local environment
-void defineglobalvalue(Value symbol, Value v)
+// access the global environment
+void setglobalvalue(unsigned int symbolindex, Value v)
 {
-    unsigned int idx = symbol.basic.value.u;
-    symboltable[idx].value = v;
+    symboltable[symbolindex].value = v;
 }
-
-Value getvalue(Value symbol, Value environment)
+Value getglobalvalue(unsigned int symbolindex)
 {
-    while (PAIR(environment))
-    {
-        if (symbol == H(H(environment))) 
-        {
-            return T(H(environment));
-        }
-        else
-        {
-            environment = T(environment);
-        }
-    }
-    return symboltable[symbol.basic.value.u].value;
-}
-
-int setvalue(Value symbol, Value v, Value environment)
-{
-    while (PAIR(environment))
-    {
-        if (symbol == H(H(environment))) 
-        {
-            T(H(environment)) = v;
-            return 0;
-        }
-        else
-        {
-            environment = T(environment);
-        }
-    }
-    if (symboltable[symbol.basic.value.u].value.basic.type == TYPE_UNDEFINED) 
-    { 
-        return 1; 
-    }
-    symboltable[symbol.basic.value.u].value = v;
-    return 0;
+    return symboltable[symbolindex].value;
 }

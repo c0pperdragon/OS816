@@ -47,7 +47,7 @@ typedef struct Pair
 
 // pairs that can be accesed by scheme code
 #define PAIR(v) (((v).basic.type & 0xF000)==0)
-// pairs for special purposes that are opaque for scheme code
+// pair references for special purposes that are opaque for scheme code
 #define PROTECTIONBIT 0x4000
 #define PROTECTEDPAIR(v) (((v).basic.type & 0xF000)==PROTECTIONBIT)
 
@@ -57,8 +57,8 @@ typedef struct Pair
 #define T(v) ((v).pair->_1)
 
 // look up/create a symbol in the global table
-Value getsymbol(unsigned char* identifier);
-unsigned char* getidentifier(Value symbol);
+unsigned int getsymbol(unsigned char* identifier);
+unsigned char* getidentifier(unsigned int symbolindex);
 
 // create a new pair on the heap
 Value np(Value _0, Value _1);
@@ -69,6 +69,5 @@ Value nb(unsigned int i);
 long int pairs_used(void);
 
 // access the global or local environment
-void defineglobalvalue(Value symbol, Value v);
-Value getvalue(Value symbol, Value environment);
-int setvalue(Value symbol, Value v, Value environment);
+void setglobalvalue(unsigned int symbolindex, Value v);
+Value getglobalvalue(unsigned int symbolindex);
