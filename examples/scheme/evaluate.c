@@ -21,6 +21,10 @@ Value Undefined;
 Value Lambdafunction;
 Value Number[10];
 
+// variables
+Value recycler;     // list of pairs that can already be reused
+Value stack[10000]; // any stack overflow will crash the machine
+
 // enumeration of built-int functions
 #define BUILTIN_EVAL 0
 #define BUILTIN_CALLCC 1
@@ -45,7 +49,7 @@ Value Number[10];
 #define BUILTIN_EXIT 20
 
 
-void initialize_symbols(void)
+void initialize_evaluator(void)
 {
     int i;
     // well-known symbols
@@ -92,6 +96,9 @@ void initialize_symbols(void)
     setglobalvalue(getsymbol("display"), nb(BUILTIN_DISPLAY));
     setglobalvalue(getsymbol("newline"), nb(BUILTIN_NEWLINE));
     setglobalvalue(getsymbol("exit"), nb(BUILTIN_EXIT));
+    
+    // initalizing of variables
+    recycler = Empty;
 }
 
 int onlysymbols(Value list)
@@ -118,7 +125,6 @@ int onlysymbols(Value list)
 // pair, like so:
 // ( ( (symbol) . value ) .parent-environment )
 
-Value stack[10000]; // any stack overflow will crash the machine
 
 #define POP() (*(--s))
 #define POPINT() ((*(--s)).basic.value.s)
@@ -129,7 +135,6 @@ Value stack[10000]; // any stack overflow will crash the machine
 
 Value evaluate(Value v)
 {
-    Value recycler = Empty;     // list of pairs that can already be reused
     Value environment = Empty;  // current variable environment
     Value* s = stack;
     int l = 1; // initial state of the state machine    
@@ -652,8 +657,27 @@ Value evaluate(Value v)
                 }
                 v = T(T(T(func)));
                 s = start;
-                PUSH(originalenvironment);  // later, need to switch back to original environment
-                PUSHINT(9);
+                if (s[-1] == Number[9])  // when there is already an environment reset on the stack, there is no point adding another one
+                {   // immediately recycle the environments which will no longer be used
+                    Value target=s[-2];
+                    while (originalenvironment!=target)   // originalenvironment can be used freely, as it is no longer used afterwards
+                    {
+                        Value binding = H(originalenvironment);
+                        Value tail = T(originalenvironment);
+                        if (PAIR(H(binding))) // this signifies that the binding may have leaked and must not be recycled
+                        { 
+                            break; 
+                        }
+                        RECYCLE(binding);
+                        RECYCLE(originalenvironment);
+                        originalenvironment = tail;
+                    }
+                }
+                else    // if no environment reset already on the stack yet, add one 
+                {
+                    PUSH(originalenvironment);  // later, need to switch back to original environment
+                    PUSHINT(9);
+                }
                 l = 2;                // evaluate the whole list
                 continue;  
             }
@@ -763,4 +787,16 @@ Value evaluate_toplevel(Value x)
     {
         return evaluate(x);
     }
+}
+
+long int pairs_in_recycler(void)
+{
+    long int i = 0;
+    Value r = recycler;
+    while (PAIR(r)) 
+    {
+        i++;
+        r = T(r);
+    }
+    return i;
 }
