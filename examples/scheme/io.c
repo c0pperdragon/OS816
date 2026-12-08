@@ -135,11 +135,15 @@ Value readvalue()
     // found quotation mark as shortcut for (quote .. )
     if (c==QUOTE)
     {
-        Value v;
+        Value q,v,l,x;
         NEXT;
-        v.basic.type = TYPE_SYMBOL;
-        v.basic.value.u = getsymbol("quote");
-        return np(v, np(readvalue(), empty));
+        q.basic.type = TYPE_SYMBOL;
+        q.basic.value.u = getsymbol("quote");
+        v = readvalue();
+        ENSURE2PAIRS();
+        MAKEPAIR(x, v, empty);
+        MAKEPAIR(l, q, x);
+        return l;
     }
     // parse a list
     else if (c=='(') 
@@ -162,7 +166,9 @@ Value readvalue()
             }
             else 
             {
-                Value n = np(readvalue(), empty);
+                Value n;
+                ENSUREPAIR();
+                MAKEPAIR(n,readvalue(),empty);
                 if (tail) { tail->_1 = n; }
                 else { head = n; }
                 tail = n.pair;

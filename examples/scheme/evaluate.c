@@ -19,11 +19,6 @@ unsigned int symbol_set;
 Value Empty;
 Value Undefined;
 Value Lambdafunction;
-Value Number[10];
-
-// variables
-Value recycler;     // list of pairs that can already be reused
-Value stack[10000]; // any stack overflow will crash the machine
 
 // enumeration of built-int functions
 #define BUILTIN_EVAL 0
@@ -48,10 +43,16 @@ Value stack[10000]; // any stack overflow will crash the machine
 #define BUILTIN_NEWLINE 19
 #define BUILTIN_EXIT 20
 
+void addbuiltinfunction(unsigned char* identifier, unsigned int code)
+{
+    Value b;
+    b.basic.type = TYPE_BUILTIN;
+    b.basic.value.u = code;
+    setglobalvalue(getsymbol(identifier), b);
+}
 
 void initialize_evaluator(void)
 {
-    int i;
     // well-known symbols
     symbol_quote = getsymbol("quote");
     symbol_LAMBDAFUNCTION = getsymbol("\243");
@@ -67,38 +68,30 @@ void initialize_evaluator(void)
     Empty.basic.type = TYPE_EMPTY;    
     Lambdafunction.basic.type = TYPE_SYMBOL;
     Lambdafunction.basic.value.u = symbol_LAMBDAFUNCTION;
-    for (i=0; i<10; i++) 
-    { 
-        Number[i].basic.type = TYPE_NUMBER;
-        Number[i].basic.value.s = i; 
-    } 
     
     // link up the built-in functions
-    setglobalvalue(getsymbol("eval"), nb(BUILTIN_EVAL));
-    setglobalvalue(getsymbol("call/cc"), nb(BUILTIN_CALLCC));
-    setglobalvalue(getsymbol("call-with-current-continuation"), nb(BUILTIN_CALLCC));
-    setglobalvalue(getsymbol("null?"), nb(BUILTIN_NULL));
-    setglobalvalue(getsymbol("pair?"), nb(BUILTIN_PAIR));
-    setglobalvalue(getsymbol("car"), nb(BUILTIN_CAR));
-    setglobalvalue(getsymbol("cdr"), nb(BUILTIN_CDR));
-    setglobalvalue(getsymbol("cons"), nb(BUILTIN_CONS));
-    setglobalvalue(getsymbol("list"), nb(BUILTIN_LIST));
-    setglobalvalue(getsymbol("append"), nb(BUILTIN_APPEND));
-    setglobalvalue(getsymbol("set-cdr!"), nb(BUILTIN_SETCDR));
-    setglobalvalue(getsymbol("+"), nb(BUILTIN_PLUS));
-    setglobalvalue(getsymbol("-"), nb(BUILTIN_MINUS));
-    setglobalvalue(getsymbol("*"), nb(BUILTIN_MUL));
-    setglobalvalue(getsymbol("<"), nb(BUILTIN_LESS));
-    setglobalvalue(getsymbol("<="), nb(BUILTIN_LESSEQUAL));
-    setglobalvalue(getsymbol(">"), nb(BUILTIN_GREATER));
-    setglobalvalue(getsymbol(">="), nb(BUILTIN_GREATEREQUAL));
-    setglobalvalue(getsymbol("not"), nb(BUILTIN_NOT));
-    setglobalvalue(getsymbol("display"), nb(BUILTIN_DISPLAY));
-    setglobalvalue(getsymbol("newline"), nb(BUILTIN_NEWLINE));
-    setglobalvalue(getsymbol("exit"), nb(BUILTIN_EXIT));
-    
-    // initalizing of variables
-    recycler = Empty;
+    addbuiltinfunction("eval", BUILTIN_EVAL);
+    addbuiltinfunction("call/cc", BUILTIN_CALLCC);
+    addbuiltinfunction("call-with-current-continuation", BUILTIN_CALLCC);
+    addbuiltinfunction("null?", BUILTIN_NULL);
+    addbuiltinfunction("pair?", BUILTIN_PAIR);
+    addbuiltinfunction("car", BUILTIN_CAR);
+    addbuiltinfunction("cdr", BUILTIN_CDR);
+    addbuiltinfunction("cons", BUILTIN_CONS);
+    addbuiltinfunction("list", BUILTIN_LIST);
+    addbuiltinfunction("append", BUILTIN_APPEND);
+    addbuiltinfunction("set-cdr!", BUILTIN_SETCDR);
+    addbuiltinfunction("+", BUILTIN_PLUS);
+    addbuiltinfunction("-", BUILTIN_MINUS);
+    addbuiltinfunction("*", BUILTIN_MUL);
+    addbuiltinfunction("<", BUILTIN_LESS);
+    addbuiltinfunction("<=", BUILTIN_LESSEQUAL);
+    addbuiltinfunction(">", BUILTIN_GREATER);
+    addbuiltinfunction(">=", BUILTIN_GREATEREQUAL);
+    addbuiltinfunction("not", BUILTIN_NOT);
+    addbuiltinfunction("display", BUILTIN_DISPLAY);
+    addbuiltinfunction("newline", BUILTIN_NEWLINE);
+    addbuiltinfunction("exit", BUILTIN_EXIT);
 }
 
 int onlysymbols(Value list)
@@ -126,18 +119,11 @@ int onlysymbols(Value list)
 // ( ( (symbol) . value ) .parent-environment )
 
 
-#define POP() (*(--s))
-#define POPINT() ((*(--s)).basic.value.s)
-#define PUSH(x) *(s++)=x
-#define PUSHINT(x) *(s++)=Number[x]
-#define RECYCLE(p) H(p)=Empty;T(p)=recycler;recycler=p
-#define MAKEPAIR(p,h,t) if(EMPTY(recycler)){p=newpair();}else{p=recycler;recycler=T(recycler);}H(p)=h;T(p)=t
-
 Value evaluate(Value v)
 {
     Value environment = Empty;  // current variable environment
-    Value* s = stack;
     int l = 1; // initial state of the state machine    
+    RESETSTACK();
     PUSHINT(0);
     for (;;)   // run until hitting the prepared '0' on the stack
     {
@@ -197,10 +183,12 @@ Value evaluate(Value v)
                             else 
                             {
                                 Value markedsymbol;
+                                ENSUREPAIR();
                                 MAKEPAIR(markedsymbol,H(binding),Empty);
                                 H(binding) = markedsymbol;
                             }
                         }
+                        ENSURE2PAIRS();
                         MAKEPAIR(e, environment, tail);
                         MAKEPAIR(v, Lambdafunction, e);   
                         l=POPINT();
@@ -339,6 +327,7 @@ Value evaluate(Value v)
             Value varlist = POP();       // list of the remaining variable definition blocks 
                                      // list of expressions to be evaluated remains on the stack  
             Value p,binding;
+            ENSURE2PAIRS();            
             MAKEPAIR(binding, sym,v);           // extend the new environment
             MAKEPAIR(p, binding, newenvironment);            
             newenvironment = p;                   
@@ -382,7 +371,7 @@ Value evaluate(Value v)
                 continue;
             }
             // where the arguments are located on the stack
-            start = s - (unsigned int) numargs;
+            start = stackpointer - (unsigned int) numargs;
             // seperate out the function object
             func = *start;
             // -- calling a built-in function
@@ -395,7 +384,7 @@ Value evaluate(Value v)
                     {
                         if (numargs<2) { printf("'eval' expects 1 argument"); goto error; }
                         v = start[1];
-                        s = start;
+                        stackpointer = start;
                         l = 1;   // evaluate again
                         continue;
                     }
@@ -405,17 +394,19 @@ Value evaluate(Value v)
                         int i;
                         if (numargs<2) { printf("'call/cc' expects 1 argument"); goto error; }
                         calltarget = start[1];    // what to call
-                        s = start;                    
+                        stackpointer = start;                    
                         // transform the current stack to a scheme list for later use (clearing the stack in the process)
                         storedstack = Empty;
-                        for (i=s-stack; i>0; i--) 
+                        for (i=stackpointer-stack; i>0; i--) 
                         {
                             Value e = POP();
                             Value s2;
+                            ENSUREPAIR();
                             MAKEPAIR(s2,e,storedstack);
                             storedstack = s2;
                         }
                         // make continuation descriptor, which will also be last argument for the function call
+                        ENSUREPAIR();
                         MAKEPAIR(v,storedstack,environment);
                         v.basic.type |= PROTECTIONBIT;
                         // add state to the stack for calling the continuation
@@ -459,6 +450,7 @@ Value evaluate(Value v)
                     case BUILTIN_CONS:
                     {
                         if (numargs<3) { printf("Need 2 arguments for 'cons'"); goto error; }
+                        ENSUREPAIR();
                         MAKEPAIR(v, start[1], start[2]);
                         break;
                     }
@@ -469,6 +461,7 @@ Value evaluate(Value v)
                         for (i=numargs-1; i>=1; i--)
                         {
                             Value p;
+                            ENSUREPAIR();
                             MAKEPAIR(p, start[i],v);
                             v = p;
                         }
@@ -494,6 +487,7 @@ Value evaluate(Value v)
                                 Value p = start[i];
                                 while (PAIR(p)) 
                                 {
+                                    ENSUREPAIR();
                                     if (EMPTY(head)) 
                                     {
                                         MAKEPAIR(head, H(p), Empty);
@@ -633,7 +627,7 @@ Value evaluate(Value v)
                     }
                 }              
                 // after any of the "regular" functions does its "break" after finish, do some cleanup
-                s = start;
+                stackpointer = start;
                 l = POPINT();
                 continue;
             }
@@ -649,6 +643,7 @@ Value evaluate(Value v)
                     Value binding;
                     Value node;
                     if (i>=numargs) { printf("Too few arguments for function call"); goto error; }
+                    ENSURE2PAIRS();
                     MAKEPAIR(binding, H(parameters), start[i]);   // use or reuse some pairs 
                     MAKEPAIR(node, binding, environment);
                     environment = node;
@@ -656,10 +651,10 @@ Value evaluate(Value v)
                     i=i+1;
                 }
                 v = T(T(T(func)));
-                s = start;
-                if (s[-1] == Number[9])  // when there is already an environment reset on the stack, there is no point adding another one
+                stackpointer = start;
+                if (NUMBER(stackpointer[-1]) && (stackpointer[-1].basic.value.s == 9))  // when there is already an environment reset on the stack, there is no point adding another one
                 {   // immediately recycle the environments which will no longer be used
-                    Value target=s[-2];
+                    Value target=stackpointer[-2];
                     while (originalenvironment!=target)   // originalenvironment can be used freely, as it is no longer used afterwards
                     {
                         Value binding = H(originalenvironment);
@@ -688,7 +683,7 @@ Value evaluate(Value v)
                 environment = T(func);
                 if (EMPTY(storedstack)) { printf("Continuation can only be activated once"); goto error; }
                 H(func) = Empty;
-                s = stack; // restore stack from stored data, which can then be recycled
+                stackpointer = stack; // restore stack from stored data, which can then be recycled
                 v = numargs>=2 ? start[1] : Empty;                
                 while (! (EMPTY(storedstack)))
                 {
@@ -715,7 +710,7 @@ Value evaluate(Value v)
             storedstack = H(cont);
             if (EMPTY(storedstack)) { printf("Continuation can only be activated once"); goto error; }
             H(cont) = Empty;
-            s=stack;      // restore stack from stored data, which can then be recycled
+            stackpointer = stack;      // restore stack from stored data, which can then be recycled
             while (! (EMPTY(storedstack) )) 
             {
                 Value p = storedstack;
@@ -776,7 +771,12 @@ Value evaluate_toplevel(Value x)
             }
             else if (PAIR(p0) && onlysymbols(p0))    // define a symbol as a function
             { 
-                setglobalvalue( H(p0).basic.value.u, np(Lambdafunction, np(Empty, np(T(p0), T(tail)) )) );
+                Value l0,l1,l2;
+                ENSURE3PAIRS();
+                MAKEPAIR(l2, T(p0), T(tail));   
+                MAKEPAIR(l1, Empty, l2);
+                MAKEPAIR(l0, Lambdafunction, l1);
+                setglobalvalue( H(p0).basic.value.u, l0);
                 return Undefined;
             }
         }
@@ -787,16 +787,4 @@ Value evaluate_toplevel(Value x)
     {
         return evaluate(x);
     }
-}
-
-long int pairs_in_recycler(void)
-{
-    long int i = 0;
-    Value r = recycler;
-    while (PAIR(r)) 
-    {
-        i++;
-        r = T(r);
-    }
-    return i;
 }

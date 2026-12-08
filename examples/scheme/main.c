@@ -10,14 +10,16 @@ int main(int arc, char** argv)
 {
     int hadfirstline = 0;
     printf("Scheme interpreter by c0pperdragon, 2026.\n");
+    
+    initialize_data();
     initialize_evaluator();
-            
+    
     for (;;)
     {
         Value v;
         unsigned char prompt[16];
         
-        sprintf(prompt, "%ld ]", pairs_used() - pairs_in_recycler());
+        sprintf(prompt, "%ld ]", pairs_used());
         receiveline(prompt,hadfirstline);
         hadfirstline = 1;
         

@@ -1,6 +1,7 @@
 
-// These data structures assume a little-endian system with 16-bit words 
+void initialize_data(void);
 
+// These data structures assume a little-endian system with 16-bit words 
 
 // basic values are tagged with their 16-bit type and contain 16 bit of information  
 // which can be either signed or unsigned depending on type
@@ -51,7 +52,6 @@ typedef struct Pair
 #define PROTECTIONBIT 0x4000
 #define PROTECTEDPAIR(v) (((v).basic.type & 0xF000)==PROTECTIONBIT)
 
-
 // convenient access methods
 #define H(v) ((v).pair->_0)
 #define T(v) ((v).pair->_1)
@@ -60,14 +60,30 @@ typedef struct Pair
 unsigned int getsymbol(unsigned char* identifier);
 unsigned char* getidentifier(unsigned int symbolindex);
 
-// create a new pair on the heap
-Value newpair(void);
-Value np(Value _0, Value _1);
-Value nb(unsigned int i);
+// access the global or local environment
+void setglobalvalue(unsigned int symbolindex, Value v);
+Value getglobalvalue(unsigned int symbolindex);
+
+// create more pairs to put in recycler
+void providepairs(void);
 
 // memory management
 long int pairs_used(void);
 
-// access the global or local environment
-void setglobalvalue(unsigned int symbolindex, Value v);
-Value getglobalvalue(unsigned int symbolindex);
+
+// global storage accessible from other compilation units
+extern Value stack[10000]; // any stack overflow will crash the machine
+extern Value* stackpointer; // where next pushed value will be placed
+extern Value recycler;     // list of pairs that can already be used
+
+// globally available macros to access the data
+#define RESETSTACK() (stackpointer=stack)
+#define POP() (*(--stackpointer))
+#define POPINT() ((*(--stackpointer)).basic.value.s)
+#define PUSH(x) *(stackpointer++)=x
+#define PUSHINT(x) (*stackpointer).basic.type=TYPE_NUMBER;(*stackpointer).basic.value.s=x;stackpointer++
+#define ENSUREPAIR() if(EMPTY(recycler))providepairs()
+#define ENSURE2PAIRS() if(EMPTY(recycler)||EMPTY(T(recycler)))providepairs()
+#define ENSURE3PAIRS() if(EMPTY(recycler)||EMPTY(T(recycler))||EMPTY(T(T(recycler))))providepairs()
+#define MAKEPAIR(p,h,t) p=recycler;recycler=T(recycler);H(p)=h;T(p)=t
+#define RECYCLE(p) H(p)=Empty;T(p)=recycler;recycler=p

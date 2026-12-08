@@ -3,6 +3,20 @@
 #include <stdio.h>
 #include "data.h"
 
+// global storage accessible from other compilation units
+Value stack[10000]; // any stack overflow will crash the machine
+Value* stackpointer; // where next pushed value will be placed
+Value recycler;     // list of pairs that can already be used
+long int pairsallocated;
+
+
+void initialize_data(void)
+{
+    RESETSTACK();
+    recycler.basic.type = TYPE_EMPTY;
+    pairsallocated = 0;
+}
+
 // allocator that just panics when out of memory
 void* checkedalloc(int size)
 {
@@ -68,50 +82,6 @@ unsigned char* getidentifier(unsigned int symbolindex)
     return symboltable[symbolindex].identifier;
 }
 
-
-// non-collecting allocator. simple as can be, but will run out of memory eventually.
-Pair *pairbufferptr = NULL;
-unsigned int pairbufferremaining = 0;
-long int pairsallocated = 0;
-
-void allocate_more_pairs(void)
-{
-    pairbufferremaining = 128;
-    pairbufferptr = (Pair*) checkedalloc(128 * sizeof(Pair));
-    if (!pairbufferptr) { exit(0); }    
-    pairsallocated += 128;
-}
-Value newpair()
-{
-    Value v;
-    if (pairbufferremaining<1) { allocate_more_pairs(); }
-    v.pair = pairbufferptr++;
-    pairbufferremaining--;
-    v.pair->_0.basic.type = TYPE_EMPTY;
-    v.pair->_1.basic.type = TYPE_EMPTY;
-    return v;
-}
-Value np(Value _0, Value _1)
-{
-    Value v = newpair();
-    v.pair->_0 = _0;
-    v.pair->_1 = _1;
-    return v;
-}
-Value nb(unsigned int i)
-{
-    Value r;
-    r.basic.type = TYPE_BUILTIN;
-    r.basic.value.s = i;
-    return r;
-}
-
-// memory management
-long int pairs_used()
-{
-    return pairsallocated - pairbufferremaining;
-}
-
 // access the global environment
 void setglobalvalue(unsigned int symbolindex, Value v)
 {
@@ -121,3 +91,34 @@ Value getglobalvalue(unsigned int symbolindex)
 {
     return symboltable[symbolindex].value;
 }
+
+// non-collecting allocator. simple as can be, but will run out of memory eventually.
+
+#define ALLOCATIONSIZE 128
+void providepairs(void)
+{
+    int i;
+    Pair* buffer = (Pair*) checkedalloc(ALLOCATIONSIZE * sizeof(Pair));
+    for (i=0; i<ALLOCATIONSIZE; i++)
+    {
+        buffer->_0.basic.type = TYPE_EMPTY;
+        buffer->_1.pair = recycler;
+        recycler.pair = buffer;
+        buffer++;
+    }
+    pairsallocated += ALLOCATIONSIZE;
+}
+
+// memory management
+long int pairs_used()
+{
+    long int num = pairsallocated;
+    Value r = recycler;
+    while (PAIR(r))
+    {
+        num--;
+        r = T(r);
+    }
+    return num;
+}
+
