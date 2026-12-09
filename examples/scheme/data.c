@@ -10,13 +10,6 @@ Value recycler;     // list of pairs that can already be used
 long int pairsallocated;
 
 
-void initialize_data(void)
-{
-    RESETSTACK();
-    recycler.basic.type = TYPE_EMPTY;
-    pairsallocated = 0;
-}
-
 // allocator that just panics when out of memory
 void* checkedalloc(int size)
 {
@@ -92,22 +85,122 @@ Value getglobalvalue(unsigned int symbolindex)
     return symboltable[symbolindex].value;
 }
 
-// non-collecting allocator. simple as can be, but will run out of memory eventually.
 
+// -- mark-and-sweep collector. using code must call this only if the recycler has rum empty
 #define ALLOCATIONSIZE 128
-void providepairs(void)
+typedef struct PairBlock
 {
+    struct PairBlock *next;  // internal chaining
+    Pair pairs[ALLOCATIONSIZE];   // payload area 
+} PairBlock;
+PairBlock* firstblock = NULL;
+
+// allocate more pairs and add them to the recycler
+void createmorepairs(void)
+{
+    Pair* p;
     int i;
-    Pair* buffer = (Pair*) checkedalloc(ALLOCATIONSIZE * sizeof(Pair));
-    for (i=0; i<ALLOCATIONSIZE; i++)
+    PairBlock* block = (PairBlock*) checkedalloc(sizeof(PairBlock));
+    block->next = firstblock;
+    firstblock = block;
+
+    for (p=block->pairs, i=0; i<ALLOCATIONSIZE; i++, p++)
     {
-        buffer->_0.basic.type = TYPE_EMPTY;
-        buffer->_1.pair = recycler;
-        recycler.pair = buffer;
-        buffer++;
+        p->_0.basic.type = TYPE_EMPTY;
+        p->_1.pair = recycler;
+        recycler.pair = p;
     }
     pairsallocated += ALLOCATIONSIZE;
 }
+
+// mark one pair and all reachable pairs to not be sweeped. can use the stack for temporary storage.
+void mark(Value x)
+{
+    Value* mystack = stackpointer;  // use memory area of stack for my own purposes here
+    for (;;)
+    {
+        if (ANYPAIR(x) && (x.pair->_0.basic.type & MARKBIT)==0)  // check if this is an unmarked pair
+        {
+            // put the tail element on the stack if it is indeed a candidate
+            Value t = T(x);
+            if (ANYPAIR(t) && (t.pair->_0.basic.type & MARKBIT)==0) 
+            {
+                PUSH(t);
+            }
+            x.pair->_0.basic.type |= MARKBIT;   // mark the referenced pair
+            x = H(x);   // immediately continue with head first
+            continue;
+        }
+        else
+        {
+            // when having more things on the stack to also check, continue 
+            if (stackpointer!=mystack)
+            {
+                x = POP();
+                continue;
+            }
+            else
+            {
+                break;
+            }
+        }                
+    }
+}
+
+void markandsweep(Value x)
+{
+    PairBlock* block;
+    unsigned long int numrecycled;
+    unsigned int i;
+    
+    // mark everything on the stack
+    Value* s = stackpointer;
+    while (s!=stack)
+    {
+        s--;
+        mark(*s);
+    }
+    // mark everything stored in global environment
+    for (i=0; i<symboltableused; i++)
+    {
+        mark(symboltable[i].value);
+    }
+    // mark the one extra value
+    mark(x);
+
+    // traverse all allocated pairs and put everything into the recycler that was not marked.
+    // unmark everything else.
+    recycler.basic.type=TYPE_EMPTY;
+    numrecycled = 0;
+    
+    for (block=firstblock; block; block=block->next)
+    {
+        Pair* p;
+        for (i=0, p=block->pairs; i<ALLOCATIONSIZE; i++, p++)
+        {
+            if (p->_0.basic.type & MARKBIT)
+            {
+                p->_0.basic.type &= ~MARKBIT;  // unmark all marked
+            }
+            else                               // recycle all others 
+            {
+                p->_0.basic.type = TYPE_EMPTY;
+                p->_1.pair = recycler;
+                recycler.pair = p;
+                numrecycled++;
+            }
+        }
+    }
+    
+    printf("\nRecycled %ld pairs of %ld total.\n", numrecycled, pairsallocated);
+    
+    // when there are too few pairs left after sweeping
+    if (numrecycled<100)
+    {
+        createmorepairs();
+    }
+}
+
 
 // memory management
 long int pairs_used()
@@ -122,3 +215,11 @@ long int pairs_used()
     return num;
 }
 
+
+void initialize_data(void)
+{
+    RESETSTACK();
+    recycler.basic.type = TYPE_EMPTY;
+    pairsallocated = 0;
+    createmorepairs(); // start with a reasonable amount of memory
+}

@@ -47,10 +47,13 @@ typedef struct Pair
 #define BUILTIN(v) ((v).basic.type==TYPE_BUILTIN)
 
 // pairs that can be accesed by scheme code
-#define PAIR(v) (((v).basic.type & 0xF000)==0)
+#define PAIR(v) (((v).basic.type & 0xC000)==0)
 // pair references for special purposes that are opaque for scheme code
 #define PROTECTIONBIT 0x4000
-#define PROTECTEDPAIR(v) (((v).basic.type & 0xF000)==PROTECTIONBIT)
+#define PROTECTEDPAIR(v) (((v).basic.type & 0xC000)==PROTECTIONBIT)
+#define ANYPAIR(v) (((v).basic.type & 0x8000)==0x0000)
+// flag only used during mark&sweep action
+#define MARKBIT 0x1000
 
 // convenient access methods
 #define H(v) ((v).pair->_0)
@@ -64,12 +67,12 @@ unsigned char* getidentifier(unsigned int symbolindex);
 void setglobalvalue(unsigned int symbolindex, Value v);
 Value getglobalvalue(unsigned int symbolindex);
 
-// create more pairs to put in recycler
-void providepairs(void);
+// garbage collection to create more pairs to put in recycler
+void mark(Value x);
+void markandsweep(Value x);
 
 // memory management
 long int pairs_used(void);
-
 
 // global storage accessible from other compilation units
 extern Value stack[10000]; // any stack overflow will crash the machine
@@ -82,8 +85,9 @@ extern Value recycler;     // list of pairs that can already be used
 #define POPINT() ((*(--stackpointer)).basic.value.s)
 #define PUSH(x) *(stackpointer++)=x
 #define PUSHINT(x) (*stackpointer).basic.type=TYPE_NUMBER;(*stackpointer).basic.value.s=x;stackpointer++
-#define ENSUREPAIR() if(EMPTY(recycler))providepairs()
-#define ENSURE2PAIRS() if(EMPTY(recycler)||EMPTY(T(recycler)))providepairs()
-#define ENSURE3PAIRS() if(EMPTY(recycler)||EMPTY(T(recycler))||EMPTY(T(T(recycler))))providepairs()
 #define MAKEPAIR(p,h,t) p=recycler;recycler=T(recycler);H(p)=h;T(p)=t
 #define RECYCLE(p) H(p)=Empty;T(p)=recycler;recycler=p
+#define ENSUREPAIR1(a) if(EMPTY(recycler)){markandsweep(a);}1
+#define ENSUREPAIR2(a,b) if(EMPTY(recycler)){mark(a);markandsweep(b);}1
+#define ENSUREPAIR3(a,b,c) if(EMPTY(recycler)){mark(a);mark(b);markandsweep(c);}1
+#define ENSUREPAIR4(a,b,c,d) if(EMPTY(recycler)){mark(a);mark(b);mark(c);markandsweep(d);}1

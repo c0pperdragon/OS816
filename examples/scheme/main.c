@@ -19,6 +19,8 @@ int main(int arc, char** argv)
         Value v;
         unsigned char prompt[16];
         
+        RESETSTACK(); 
+        
         sprintf(prompt, "%ld ]", pairs_used());
         receiveline(prompt,hadfirstline);
         hadfirstline = 1;

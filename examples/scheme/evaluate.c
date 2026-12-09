@@ -42,6 +42,7 @@ Value Lambdafunction;
 #define BUILTIN_DISPLAY 18
 #define BUILTIN_NEWLINE 19
 #define BUILTIN_EXIT 20
+#define BUILTIN_GC 21
 
 void addbuiltinfunction(unsigned char* identifier, unsigned int code)
 {
@@ -92,6 +93,7 @@ void initialize_evaluator(void)
     addbuiltinfunction("display", BUILTIN_DISPLAY);
     addbuiltinfunction("newline", BUILTIN_NEWLINE);
     addbuiltinfunction("exit", BUILTIN_EXIT);
+    addbuiltinfunction("gc", BUILTIN_GC);
 }
 
 int onlysymbols(Value list)
@@ -123,7 +125,6 @@ Value evaluate(Value v)
 {
     Value environment = Empty;  // current variable environment
     int l = 1; // initial state of the state machine    
-    RESETSTACK();
     PUSHINT(0);
     for (;;)   // run until hitting the prepared '0' on the stack
     {
@@ -183,13 +184,14 @@ Value evaluate(Value v)
                             else 
                             {
                                 Value markedsymbol;
-                                ENSUREPAIR();
+                                ENSUREPAIR4(environment,tail,e,binding);
                                 MAKEPAIR(markedsymbol,H(binding),Empty);
                                 H(binding) = markedsymbol;
                             }
                         }
-                        ENSURE2PAIRS();
+                        ENSUREPAIR2(environment,tail);
                         MAKEPAIR(e, environment, tail);
+                        ENSUREPAIR2(environment,e);
                         MAKEPAIR(v, Lambdafunction, e);   
                         l=POPINT();
                         continue;
@@ -327,8 +329,9 @@ Value evaluate(Value v)
             Value varlist = POP();       // list of the remaining variable definition blocks 
                                      // list of expressions to be evaluated remains on the stack  
             Value p,binding;
-            ENSURE2PAIRS();            
+            ENSUREPAIR4(newenvironment,varlist,sym,v);            
             MAKEPAIR(binding, sym,v);           // extend the new environment
+            ENSUREPAIR3(newenvironment,varlist,binding);            
             MAKEPAIR(p, binding, newenvironment);            
             newenvironment = p;                   
             if (PAIR(varlist))  // have more variables to initialize
@@ -372,7 +375,7 @@ Value evaluate(Value v)
             }
             // where the arguments are located on the stack
             start = stackpointer - (unsigned int) numargs;
-            // seperate out the function object
+            // seperate out the function object (no need for extra protection against gargabe collection)
             func = *start;
             // -- calling a built-in function
             if (BUILTIN(func))  
@@ -401,12 +404,12 @@ Value evaluate(Value v)
                         {
                             Value e = POP();
                             Value s2;
-                            ENSUREPAIR();
+                            ENSUREPAIR4(environment,calltarget,storedstack,e);
                             MAKEPAIR(s2,e,storedstack);
                             storedstack = s2;
                         }
                         // make continuation descriptor, which will also be last argument for the function call
-                        ENSUREPAIR();
+                        ENSUREPAIR3(environment,calltarget,storedstack);
                         MAKEPAIR(v,storedstack,environment);
                         v.basic.type |= PROTECTIONBIT;
                         // add state to the stack for calling the continuation
@@ -450,7 +453,7 @@ Value evaluate(Value v)
                     case BUILTIN_CONS:
                     {
                         if (numargs<3) { printf("Need 2 arguments for 'cons'"); goto error; }
-                        ENSUREPAIR();
+                        ENSUREPAIR1(environment);
                         MAKEPAIR(v, start[1], start[2]);
                         break;
                     }
@@ -461,7 +464,7 @@ Value evaluate(Value v)
                         for (i=numargs-1; i>=1; i--)
                         {
                             Value p;
-                            ENSUREPAIR();
+                            ENSUREPAIR2(environment,v);
                             MAKEPAIR(p, start[i],v);
                             v = p;
                         }
@@ -487,7 +490,7 @@ Value evaluate(Value v)
                                 Value p = start[i];
                                 while (PAIR(p)) 
                                 {
-                                    ENSUREPAIR();
+                                    ENSUREPAIR2(environment,head);
                                     if (EMPTY(head)) 
                                     {
                                         MAKEPAIR(head, H(p), Empty);
@@ -621,6 +624,12 @@ Value evaluate(Value v)
                         v = Empty;
                         break;
                     }
+                   case BUILTIN_GC:
+                    {                        
+                        markandsweep(environment);
+                        v = Empty;
+                        break;
+                    }
                     default: 
                     {
                         printf("Unknown built-in function %d", func.basic.value.u); goto error; 
@@ -643,8 +652,9 @@ Value evaluate(Value v)
                     Value binding;
                     Value node;
                     if (i>=numargs) { printf("Too few arguments for function call"); goto error; }
-                    ENSURE2PAIRS();
-                    MAKEPAIR(binding, H(parameters), start[i]);   // use or reuse some pairs 
+                    ENSUREPAIR2(environment,originalenvironment);
+                    MAKEPAIR(binding, H(parameters), start[i]);   
+                    ENSUREPAIR3(environment,originalenvironment,binding);
                     MAKEPAIR(node, binding, environment);
                     environment = node;
                     parameters = T(parameters);
@@ -772,11 +782,14 @@ Value evaluate_toplevel(Value x)
             else if (PAIR(p0) && onlysymbols(p0))    // define a symbol as a function
             { 
                 Value l0,l1,l2;
-                ENSURE3PAIRS();
+                unsigned int symindex = H(p0).basic.value.u;
+                ENSUREPAIR2(tail,p0);
                 MAKEPAIR(l2, T(p0), T(tail));   
+                ENSUREPAIR1(l2);
                 MAKEPAIR(l1, Empty, l2);
+                ENSUREPAIR1(l1);
                 MAKEPAIR(l0, Lambdafunction, l1);
-                setglobalvalue( H(p0).basic.value.u, l0);
+                setglobalvalue(symindex, l0);
                 return Undefined;
             }
         }

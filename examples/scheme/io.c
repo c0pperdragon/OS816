@@ -140,18 +140,17 @@ Value readvalue()
         q.basic.type = TYPE_SYMBOL;
         q.basic.value.u = getsymbol("quote");
         v = readvalue();
-        ENSURE2PAIRS();
+        ENSUREPAIR1(v);
         MAKEPAIR(x, v, empty);
+        ENSUREPAIR1(x);
         MAKEPAIR(l, q, x);
         return l;
     }
     // parse a list
     else if (c=='(') 
     {
-        Value head;
         Pair* tail = NULL;
         int founddot = 0;
-        head.basic.type = TYPE_EMPTY;
         NEXT;
         while (c!=')')
         {
@@ -166,17 +165,34 @@ Value readvalue()
             }
             else 
             {
-                Value n;
-                ENSUREPAIR();
-                MAKEPAIR(n,readvalue(),empty);
-                if (tail) { tail->_1 = n; }
-                else { head = n; }
+                Value n,v;
+                v=readvalue();
+                ENSUREPAIR1(v);
+                MAKEPAIR(n,v,empty);
+                if (tail)  // extend list if already begun 
+                { 
+                    tail->_1 = n; 
+                }
+                else    // keep list begin on stack for future use and to avoid it being recycled
+                {  
+                    PUSH(n); // keep it on stack to avoid it being recycled
+                }
                 tail = n.pair;
                 THIS;
             }
         }
         NEXT;
-        return head;
+        // when a list was actually created, pop off the stack
+        if (tail) 
+        {
+            return POP();
+        }
+        else
+        {
+            Value r;
+            r.basic.type = TYPE_EMPTY;
+            return r;
+        }
     }
     
     // read whole token
