@@ -53,9 +53,9 @@ void receiveline(unsigned char* prompt, int onlyifempty)
     }
 }
 
-int parsepositive(unsigned char* txt, unsigned int len)
+unsigned long int parsepositive(unsigned char* txt, unsigned int len)
 {
-    unsigned int v = 0;
+    unsigned long int v = 0;
     unsigned int i;
     for (i=0; i<len; i++)
     {
@@ -75,12 +75,12 @@ Value parsebasicvalue(unsigned char* txt, int len)
         if (len==2 && (txt[1]=='f' || txt[1]=='F')) 
         { 
             v.basic.type = TYPE_BOOL; 
-            v.basic.value.u = 0;
+            v.basic.value = 0;
         }
         else if (len==2 && (txt[1]=='t' || txt[1]=='T')) 
         { 
             v.basic.type = TYPE_BOOL; 
-            v.basic.value.u = 1;
+            v.basic.value = 1;
         }
         else
         {
@@ -90,14 +90,21 @@ Value parsebasicvalue(unsigned char* txt, int len)
     // accept negative numbers
     else if (txt[0]=='-' && len>1 && txt[1]>='0' && txt[1]<='9')
     {
-        v.basic.type = TYPE_NUMBER;
-        v.basic.value.s = -parsepositive(txt+1,len-1);
+        unsigned long int u = parsepositive(txt,len);
+        unsigned long int i;
+        if (u==0x8000000) { i = -2147483648; }
+        else if (u<=0x7fffffff) { i= - ((long int) u); }
+        else { i = 0; }
+        ENSUREPAIR0();
+        v = make_number(i);
     }
     // accept numbers
     else if (txt[0]>='0' && txt[0]<='9') 
     {
-        v.basic.type = TYPE_NUMBER;
-        v.basic.value.s = parsepositive(txt,len);
+        unsigned long int u = parsepositive(txt,len);
+        if (u>0x7fffffff) { u=0; }
+        ENSUREPAIR0();
+        v = make_number((signed long int)u);
     }
     // default to symbol
     else 
@@ -105,7 +112,7 @@ Value parsebasicvalue(unsigned char* txt, int len)
         char tmp = txt[len];
         txt[len] = '\0'; // temporarily insert string delimiter
         v.basic.type = TYPE_SYMBOL;
-        v.basic.value.u = getsymbol(txt); 
+        v.basic.value = getsymbol(txt); 
         txt[len] = tmp;
     }
     return v;
@@ -114,6 +121,7 @@ Value parsebasicvalue(unsigned char* txt, int len)
 #define THIS c=buffer[cursor]
 #define NEXT cursor++; THIS
 #define QUOTE 39
+#define DOUBLEQUOTE 34
 Value readvalue()
 {
     int start;
@@ -138,13 +146,47 @@ Value readvalue()
         Value q,v,l,x;
         NEXT;
         q.basic.type = TYPE_SYMBOL;
-        q.basic.value.u = getsymbol("quote");
+        q.basic.value = getsymbol("quote");
         v = readvalue();
         ENSUREPAIR1(v);
         MAKEPAIR(x, v, empty);
         ENSUREPAIR1(x);
         MAKEPAIR(l, q, x);
         return l;
+    }
+    // double quote starts a string
+    else if (c==DOUBLEQUOTE)
+    {
+        Value str,last,n;
+        ENSUREPAIR0();
+        MAKEPAIR(str,empty,empty);
+        str.basic.type |= TYPE_STRING;
+        H(str).basic.type = TYPE_NUMBER;
+        H(str).basic.value = 0;
+        last = str;
+        NEXT;
+        while (c!=DOUBLEQUOTE)
+        {
+            if (!c) { receiveline("|",0); THIS; }  // request follow-up line           
+            else    // need to append character to string
+            { 
+                unsigned int x = H(last).basic.value;
+                if (x==0) { H(last).basic.value = c; }
+                else if ((x&0xff00) == 0) { H(last).basic.value = x | (((unsigned int)c)<<8); }
+                else 
+                {
+                    ENSUREPAIR1(str);
+                    MAKEPAIR(n,empty,empty);
+                    T(last) = n;
+                    last = n;
+                    H(n).basic.type = TYPE_NUMBER;
+                    H(n).basic.value = c;
+                }
+                NEXT;
+            }
+        }
+        NEXT;
+        return str;
     }
     // parse a list
     else if (c=='(') 
@@ -214,22 +256,22 @@ void writevalue(Value v)
             break;
         case TYPE_BOOL:
             putchar('#');
-            putchar(v.basic.value.s ? 't' : 'f');
+            putchar(v.basic.value ? 't' : 'f');
             break;
         case TYPE_NUMBER:
             {
-                printf("%d", v.basic.value.s);
+                printf("%u", v.basic.value);
             }
             break;
         case TYPE_SYMBOL: 
             {
-                printf("%s",(getidentifier(v.basic.value.u)));
+                printf("%s",(getidentifier(v.basic.value)));
             }
             break;
         case TYPE_BUILTIN:
-            printf ("#%u", v.basic.value.u);
+            printf ("#%u", v.basic.value);
             break;        
-        default:  // everything else is probably a non-empty list
+        default:  // everything else is probably a referene
             if PAIR(v)
             {
                 putchar('(');
@@ -249,13 +291,28 @@ void writevalue(Value v)
                 }
                 putchar(')');
             }
-            else if PROTECTEDPAIR(v)
+            else if (CONTINUATION(v))
             {
                 printf(EMPTY(H(v)) ? "#C:used" : "#C:waiting");
             }
+            else if (LARGENUMBER(v))
+            {
+                int dummy;
+                printf("%ld", extract_number(v, &dummy));
+            }
+            else if (STRING(v))
+            {
+                while (PAIR(v) || STRING(v))
+                {
+                    unsigned int x = H(v).basic.value;
+                    if (x & 0xff) { printf("%c",x & 0xff); }
+                    if (x & 0xff00) { printf("%c",(x>>8) & 0xff); }
+                    v = T(v);
+                }
+            }
             else
             {
-                printf("?%04x%04x", v.basic.type, v.basic.value.u);
+                printf("?%04x%04x", v.basic.type, v.basic.value);
             }
             break;
     }

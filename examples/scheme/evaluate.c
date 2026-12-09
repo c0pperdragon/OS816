@@ -48,7 +48,7 @@ void addbuiltinfunction(unsigned char* identifier, unsigned int code)
 {
     Value b;
     b.basic.type = TYPE_BUILTIN;
-    b.basic.value.u = code;
+    b.basic.value = code;
     setglobalvalue(getsymbol(identifier), b);
 }
 
@@ -68,7 +68,7 @@ void initialize_evaluator(void)
     Undefined.basic.type = TYPE_UNDEFINED;
     Empty.basic.type = TYPE_EMPTY;    
     Lambdafunction.basic.type = TYPE_SYMBOL;
-    Lambdafunction.basic.value.u = symbol_LAMBDAFUNCTION;
+    Lambdafunction.basic.value = symbol_LAMBDAFUNCTION;
     
     // link up the built-in functions
     addbuiltinfunction("eval", BUILTIN_EVAL);
@@ -136,7 +136,7 @@ Value evaluate(Value v)
             if (SYMBOL(v))
             {
                 Value ev;
-                unsigned int symidx = v.basic.value.u;
+                unsigned int symidx = v.basic.value;
                 // search through environments
                 for (ev=environment; PAIR(ev); ev=T(ev)) 
                 {
@@ -144,11 +144,11 @@ Value evaluate(Value v)
                     Value head = H(binding);  // can be either a symbol already, or a list containg a symbol
                     if (SYMBOL(head))
                     {   
-                        if (head.basic.value.u == symidx) { v = T(binding); goto symbolfound; }
+                        if (head.basic.value == symidx) { v = T(binding); goto symbolfound; }
                     }
                     else
                     {
-                        if (H(head).basic.value.u == symidx) { v = T(binding); goto symbolfound; }    
+                        if (H(head).basic.value == symidx) { v = T(binding); goto symbolfound; }    
                     }
                 }
                 v = getglobalvalue(symidx);
@@ -165,14 +165,14 @@ Value evaluate(Value v)
                 // syntax contructs start with a specific well-known symbol
                 if (SYMBOL(head)) 
                 {
-                    if (head.basic.value.u==symbol_quote) 
+                    if (head.basic.value==symbol_quote) 
                     {
                         if (! PAIR(tail)) { printf("Wrong syntax for 'quote'"); goto error; }
                         v = H(tail);
                         l=POPINT(); 
                         continue;
                     }
-                    else if (head.basic.value.u==symbol_lambda)   // define a lambda function
+                    else if (head.basic.value==symbol_lambda)   // define a lambda function
                     {
                         Value e;
                         if (!( PAIR(tail) && PAIR(T(tail)) && onlysymbols(H(tail)) )) { printf("Wrong syntax for 'lambda'"); goto error; }
@@ -196,14 +196,14 @@ Value evaluate(Value v)
                         l=POPINT();
                         continue;
                     } 
-                    else if (head.basic.value.u==symbol_begin)
+                    else if (head.basic.value==symbol_begin)
                     {
                         if (! PAIR(tail)) { printf("Wrong syntax for 'begin'"); goto error; }
                         v = tail;
                         l = 2;
                         continue;
                     }
-                    else if (head.basic.value.u==symbol_if)    // if-clause
+                    else if (head.basic.value==symbol_if)    // if-clause
                     {                
                         if (! (PAIR(tail) && PAIR(T(tail))) ) { printf("Wrong syntax for 'if'"); goto error; }
                         PUSH(T(tail)); // list containing the true and false branches
@@ -212,7 +212,7 @@ Value evaluate(Value v)
                         l = 1;
                         continue;                    
                     }
-                    else if (head.basic.value.u==symbol_set)
+                    else if (head.basic.value==symbol_set)
                     {
                         if (! (PAIR(tail) && SYMBOL(H(tail)) && PAIR(T(tail))) ) { printf("Wrong syntax for 'set!'"); goto error; }
                         PUSH(H(tail));   // the symbol that needs to be set
@@ -221,7 +221,7 @@ Value evaluate(Value v)
                         l = 1;
                         continue;
                     }
-                    else if (head.basic.value.u==symbol_let)
+                    else if (head.basic.value==symbol_let)
                     {
                         Value vardef;
                         if (!( PAIR(tail) && PAIR(T(tail)) && PAIR(H(tail)) )) { printf("Wrong syntax for 'let'"); goto error; }
@@ -278,7 +278,7 @@ Value evaluate(Value v)
         case 4:   // second part of if
         {
             Value tail = POP();    
-            if (!( BOOL(v) && (v.basic.value.s==0) ))
+            if (!( BOOL(v) && (v.basic.value==0) ))
             {
                 v = H(tail);
                 l = 1;
@@ -300,7 +300,7 @@ Value evaluate(Value v)
         case 5:   // second part of set!
         {
             Value ev;
-            unsigned int symidx = POP().basic.value.u;
+            unsigned int symidx = POP().basic.value;
             // search through environments
             for (ev = environment; PAIR(ev); ev=T(ev))
             {
@@ -308,11 +308,11 @@ Value evaluate(Value v)
                 Value head = H(binding);  // can be either a symbol already, or a list containg a symbol
                 if (SYMBOL(head))
                 {   
-                    if (head.basic.value.u == symidx) { T(binding) = v; goto setsymbolfound; }
+                    if (head.basic.value == symidx) { T(binding) = v; goto setsymbolfound; }
                 }
                 else
                 {
-                    if (H(head).basic.value.u == symidx) { T(binding) = v; goto setsymbolfound; }    
+                    if (H(head).basic.value == symidx) { T(binding) = v; goto setsymbolfound; }    
                 }
             }
             if (UNDEFINED(getglobalvalue(symidx))) { printf("Undefined symbol %s",getidentifier(symidx)); goto error; }
@@ -381,7 +381,7 @@ Value evaluate(Value v)
             if (BUILTIN(func))  
             {
                 // -- any of the many built-in functions. not using subroutines to keep everything compact and fast.
-                switch (func.basic.value.u)
+                switch (func.basic.value)
                 {
                     case BUILTIN_EVAL:
                     {
@@ -411,7 +411,7 @@ Value evaluate(Value v)
                         // make continuation descriptor, which will also be last argument for the function call
                         ENSUREPAIR3(environment,calltarget,storedstack);
                         MAKEPAIR(v,storedstack,environment);
-                        v.basic.type |= PROTECTIONBIT;
+                        v.basic.type |= TYPE_CONTINUATION;
                         // add state to the stack for calling the continuation
                         PUSH(v);
                         PUSHINT(i);
@@ -425,14 +425,14 @@ Value evaluate(Value v)
                     case BUILTIN_NULL:
                     {
                         if (numargs<2) { printf("Need argument for 'null?'"); goto error; }
-                        v.basic.value.u = EMPTY(start[1]) ? 1 : 0;
+                        v.basic.value = EMPTY(start[1]) ? 1 : 0;
                         v.basic.type = TYPE_BOOL;
                         break;
                     }
                     case BUILTIN_PAIR:
                     {
                         if (numargs<2) { printf("Need argument for 'pair?'"); goto error; }
-                        v.basic.value.u = PAIR(start[1]) ? 1 : 0;
+                        v.basic.value = PAIR(start[1]) ? 1 : 0;
                         v.basic.type = TYPE_BOOL;
                         break;
                     }
@@ -528,81 +528,86 @@ Value evaluate(Value v)
                     }
                     case BUILTIN_PLUS:
                     {
-                        int i;
-                        v.basic.type = TYPE_NUMBER;
-                        v.basic.value.s = 0;
+                        int i,err=0;
+                        long int sum = 0;
                         for (i=1; i<numargs; i++)
                         {
-                            if (!NUMBER(start[i])) { printf("Number expected for '+'"); goto error; }
-                            v.basic.value.s += start[i].basic.value.s;
+                            sum += extract_number(start[i],&err);
                         }
+                        if (err) { printf("Number expected for '+'"); goto error; }
+                        ENSUREPAIR1(environment);
+                        v = make_number(sum);
                         break;
                     }
                     case BUILTIN_MINUS:
                     {
-                        int i;
-                        int foundone = 0;
-                        v.basic.type = TYPE_NUMBER;
-                        v.basic.value.s = 0;
-                        for (i=1; i<numargs; i++)
-                        {
-                            if (!NUMBER(start[i])) { printf("Number expected for '-'"); goto error; }
-                            if (!foundone) { v.basic.value.s = start[i].basic.value.s; }
-                            else { v.basic.value.s -= start[i].basic.value.s; }
-                            foundone = 1;
-                        }
-                        if (!foundone) { printf("At least one argument expected for '-'"); goto error; }        
+                        int i,err=0;
+                        long int sum = 0;
+                        if (numargs<2) { printf("At least one argument expected for '-'"); goto error; }
+                        sum = extract_number(start[1],&err);
+                        for (i=2; i<numargs; i++) 
+                        { 
+                            sum -= extract_number(start[i],&err); 
+                        }    
+                        if (err) { printf("Number expected for '-'"); goto error; }                        
+                        ENSUREPAIR1(environment);
+                        v = make_number(sum);
                         break;
                     }
                     case BUILTIN_MUL:
                     {
-                        int i;
-                        v.basic.type = TYPE_NUMBER;
-                        v.basic.value.s = 1;
+                        int i,err=0;
+                        long int prod = 1;
                         for (i=1; i<numargs; i++)
                         {
-                            if (!NUMBER(start[i])) { printf("Number expected for '*'"); goto error; }
-                            v.basic.value.s *= start[i].basic.value.s;
+                            prod *= extract_number(start[i],&err);
                         }
+                        if (err) { printf("Number expected for '*'"); goto error; }                        
+                        ENSUREPAIR1(environment);
+                        v = make_number(prod);
                         break;
                     }
                     case BUILTIN_LESS:
                     {
+                        int err=0;
                         if (numargs<3) { printf("Need 2 arguments for '<'"); goto error; }
-                        if (!NUMBER(start[1]) || !NUMBER(start[2])) { printf("Need numbers for '<'"); goto error; }
                         v.basic.type = TYPE_BOOL;
-                        v.basic.value.u = (start[1].basic.value.s < start[2].basic.value.s) ? 1 : 0;
+                        v.basic.value = (extract_number(start[1],&err) < extract_number(start[2],&err)) ? 1 : 0;
+                        if (err) { printf("Need numbers for '<'"); goto error; }
                         break;
                     }
                     case BUILTIN_LESSEQUAL:
                     {
+                        int err=0;
                         if (numargs<3) { printf("Need 2 arguments for '<='"); goto error; }
-                        if (!NUMBER(start[1]) || !NUMBER(start[2])) { printf("Need numbers for '<='"); goto error; }
                         v.basic.type = TYPE_BOOL;
-                        v.basic.value.u = (start[1].basic.value.s <= start[2].basic.value.s) ? 1 : 0;
+                        v.basic.value = (extract_number(start[1],&err) <= extract_number(start[2],&err)) ? 1 : 0;
+                        if (err) { printf("Need numbers for '<='"); goto error; }
                         break;
                     }
                     case BUILTIN_GREATER:
                     {
+                        int err=0;
                         if (numargs<3) { printf("Need 2 arguments for '>'"); goto error; }
-                        if (!NUMBER(start[1]) || !NUMBER(start[2])) { printf("Need numbers for '>'"); goto error; }
                         v.basic.type = TYPE_BOOL;
-                        v.basic.value.u = (start[1].basic.value.s > start[2].basic.value.s) ? 1 : 0;
+                        v.basic.value = (extract_number(start[1],&err) > extract_number(start[2],&err)) ? 1 : 0;
+                        if (err) { printf("Need numbers for '>'"); goto error; }
                         break;
                     }
                     case BUILTIN_GREATEREQUAL:
                     {
+                        int err=0;
                         if (numargs<3) { printf("Need 2 arguments for '>='"); goto error; }
-                        if (!NUMBER(start[1]) || !NUMBER(start[2])) { printf("Need numbers for '>='"); goto error; }
                         v.basic.type = TYPE_BOOL;
-                        v.basic.value.u = (start[1].basic.value.s >= start[2].basic.value.s) ? 1 : 0;
+                        v.basic.value = (extract_number(start[1],&err) >= extract_number(start[2],&err)) ? 1 : 0;
+                        if (err) { printf("Need numbers for '>='"); goto error; }
                         break;
                     }
                     case BUILTIN_NOT:
                     {
                         if (numargs<2) { printf("Need argument for 'not'"); goto error; }
                         v.basic.type = TYPE_BOOL;
-                        v.basic.value.u = (BOOL(start[1]) && start[1].basic.value.u==0) ? 1 : 0;
+                        v.basic.value = (BOOL(start[1]) && start[1].basic.value==0) ? 1 : 0;
                         break;
                     }
                     case BUILTIN_DISPLAY:
@@ -618,21 +623,22 @@ Value evaluate(Value v)
                         v = Empty;
                         break;
                     }
-                   case BUILTIN_EXIT:
+                    case BUILTIN_EXIT:
                     {
                         exit(0);
                         v = Empty;
                         break;
                     }
-                   case BUILTIN_GC:
-                    {                        
-                        markandsweep(environment);
+                    case BUILTIN_GC:
+                    {                
+                        mark(environment);
+                        markandsweep(1);
                         v = Empty;
                         break;
                     }
                     default: 
                     {
-                        printf("Unknown built-in function %d", func.basic.value.u); goto error; 
+                        printf("Unknown built-in function %d", func.basic.value); goto error; 
                     }
                 }              
                 // after any of the "regular" functions does its "break" after finish, do some cleanup
@@ -641,7 +647,7 @@ Value evaluate(Value v)
                 continue;
             }
             // -- calling lambda function
-            else if ( PAIR(func) && SYMBOL(H(func)) && H(func).basic.value.u==symbol_LAMBDAFUNCTION && PAIR(T(func)) && PAIR(T(T(func))) ) 
+            else if ( PAIR(func) && SYMBOL(H(func)) && H(func).basic.value==symbol_LAMBDAFUNCTION && PAIR(T(func)) && PAIR(T(T(func))) ) 
             {
                 int i = 1;
                 Value originalenvironment = environment;
@@ -662,7 +668,7 @@ Value evaluate(Value v)
                 }
                 v = T(T(T(func)));
                 stackpointer = start;
-                if (NUMBER(stackpointer[-1]) && (stackpointer[-1].basic.value.s == 9))  // when there is already an environment reset on the stack, there is no point adding another one
+                if (NUMBER(stackpointer[-1]) && (stackpointer[-1].basic.value == 9))  // when there is already an environment reset on the stack, there is no point adding another one
                 {   // immediately recycle the environments which will no longer be used
                     Value target=stackpointer[-2];
                     while (originalenvironment!=target)   // originalenvironment can be used freely, as it is no longer used afterwards
@@ -687,7 +693,7 @@ Value evaluate(Value v)
                 continue;  
             }
             // -- calling continuation descriptor  
-            else if ( PROTECTEDPAIR(func) )  
+            else if ( CONTINUATION(func) )  
             {            
                 Value storedstack = H(func);
                 environment = T(func);
@@ -764,7 +770,7 @@ Value evaluate(Value v)
 
 Value evaluate_toplevel(Value x)
 {
-    if (PAIR(x) && SYMBOL(H(x)) && (H(x).basic.value.u==symbol_define))
+    if (PAIR(x) && SYMBOL(H(x)) && (H(x).basic.value==symbol_define))
     {
         Value tail = T(x);
         if (PAIR(tail) && PAIR(T(tail)))
@@ -775,14 +781,14 @@ Value evaluate_toplevel(Value x)
                 Value r = evaluate(H(T(tail)));
                 if (!UNDEFINED(r)) 
                 { 
-                    setglobalvalue(p0.basic.value.u, r);
+                    setglobalvalue(p0.basic.value, r);
                 }
                 return Undefined;
             }
             else if (PAIR(p0) && onlysymbols(p0))    // define a symbol as a function
             { 
                 Value l0,l1,l2;
-                unsigned int symindex = H(p0).basic.value.u;
+                unsigned int symindex = H(p0).basic.value;
                 ENSUREPAIR2(tail,p0);
                 MAKEPAIR(l2, T(p0), T(tail));   
                 ENSUREPAIR1(l2);

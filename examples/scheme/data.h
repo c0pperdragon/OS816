@@ -7,10 +7,7 @@ void initialize_data(void);
 // which can be either signed or unsigned depending on type
 typedef struct 
 {
-    union {
-        unsigned int u;
-        int s;
-    } value;
+    unsigned int value;
     unsigned int type;     
 } BasicValue;
 
@@ -38,6 +35,15 @@ typedef struct Pair
 #define TYPE_SYMBOL    0x8400
 #define TYPE_BUILTIN   0x8500
 
+// Tags for reference types (all reference a Pair, but some are not exposed to the scheme language)
+#define TYPE_PAIR         0x0000
+#define TYPE_CONTINUATION 0x2000
+#define TYPE_LARGENUMBER  0x4000
+#define TYPE_STRING       0x6000
+
+// flag only used during mark&sweep action. all type specifiers must avoid using this bit
+#define MARKBIT 0x1000
+
 // convenience type checks
 #define UNDEFINED(v) ((v).basic.type==TYPE_UNDEFINED)
 #define EMPTY(v) ((v).basic.type==TYPE_EMPTY)
@@ -47,13 +53,13 @@ typedef struct Pair
 #define BUILTIN(v) ((v).basic.type==TYPE_BUILTIN)
 
 // pairs that can be accesed by scheme code
-#define PAIR(v) (((v).basic.type & 0xC000)==0)
+#define PAIR(v) (((v).basic.type & 0xE000)==TYPE_PAIR)
 // pair references for special purposes that are opaque for scheme code
-#define PROTECTIONBIT 0x4000
-#define PROTECTEDPAIR(v) (((v).basic.type & 0xC000)==PROTECTIONBIT)
-#define ANYPAIR(v) (((v).basic.type & 0x8000)==0x0000)
-// flag only used during mark&sweep action
-#define MARKBIT 0x1000
+#define CONTINUATION(v) (((v).basic.type & 0xE000)==TYPE_CONTINUATION)
+#define LARGENUMBER(v) (((v).basic.type & 0xE000)==TYPE_LARGENUMBER)
+#define STRING(v) (((v).basic.type & 0xE000)==TYPE_STRING)
+// test to see if anything is some reference to a pair
+#define ANYREFERENCE(v) (((v).basic.type & 0x8000)==0x0000)
 
 // convenient access methods
 #define H(v) ((v).pair->_0)
@@ -69,7 +75,7 @@ Value getglobalvalue(unsigned int symbolindex);
 
 // garbage collection to create more pairs to put in recycler
 void mark(Value x);
-void markandsweep(Value x);
+void markandsweep(int writemessage);
 
 // memory management
 long int pairs_used(void);
@@ -82,12 +88,17 @@ extern Value recycler;     // list of pairs that can already be used
 // globally available macros to access the data
 #define RESETSTACK() (stackpointer=stack)
 #define POP() (*(--stackpointer))
-#define POPINT() ((*(--stackpointer)).basic.value.s)
+#define POPINT() ((*(--stackpointer)).basic.value)
 #define PUSH(x) *(stackpointer++)=x
-#define PUSHINT(x) (*stackpointer).basic.type=TYPE_NUMBER;(*stackpointer).basic.value.s=x;stackpointer++
+#define PUSHINT(x) (*stackpointer).basic.type=TYPE_NUMBER;(*stackpointer).basic.value=x;stackpointer++
 #define MAKEPAIR(p,h,t) p=recycler;recycler=T(recycler);H(p)=h;T(p)=t
 #define RECYCLE(p) H(p)=Empty;T(p)=recycler;recycler=p
-#define ENSUREPAIR1(a) if(EMPTY(recycler)){markandsweep(a);}1
-#define ENSUREPAIR2(a,b) if(EMPTY(recycler)){mark(a);markandsweep(b);}1
-#define ENSUREPAIR3(a,b,c) if(EMPTY(recycler)){mark(a);mark(b);markandsweep(c);}1
-#define ENSUREPAIR4(a,b,c,d) if(EMPTY(recycler)){mark(a);mark(b);mark(c);markandsweep(d);}1
+#define ENSUREPAIR0() if(EMPTY(recycler)){markandsweep(0);}1
+#define ENSUREPAIR1(a) if(EMPTY(recycler)){mark(a);markandsweep(0);}1
+#define ENSUREPAIR2(a,b) if(EMPTY(recycler)){mark(a);mark(b);markandsweep(0);}1
+#define ENSUREPAIR3(a,b,c) if(EMPTY(recycler)){mark(a);mark(b);mark(c);markandsweep(0);}1
+#define ENSUREPAIR4(a,b,c,d) if(EMPTY(recycler)){mark(a);mark(b);mark(c);mark(d);markandsweep(0);}1
+
+// support for 32 bit numbers
+Value make_number(long int i);
+long int extract_number(Value v, int* error);
