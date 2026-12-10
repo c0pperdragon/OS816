@@ -10,7 +10,7 @@ Value recycler;     // list of pairs that can already be used
 long int pairsallocated;
 
 
-// allocator that just panics when out of memory
+// allocator that avoids blocks crossing bank boundaries and just panics when out of memory 
 void* checkedalloc(int size)
 {
     for (;;)
@@ -212,46 +212,6 @@ long int pairs_used()
         r = T(r);
     }
     return num;
-}
-
-// create either a 16-bit number or a pair for a 32-bit signed number.
-// user code must make sure that there is at least one pair available on the recycler
-Value make_number(long int i)
-{
-    Value v;
-    if (i>=0 && i<65536) 
-    {
-        v.basic.type = TYPE_NUMBER;
-        v.basic.value = (unsigned int) i;
-    }
-    else
-    {
-        unsigned long int u = (unsigned long int) i;
-        Value lo,hi;
-        lo.basic.type = TYPE_NUMBER;
-        lo.basic.value = (unsigned int) u;
-        hi.basic.type = TYPE_NUMBER;
-        hi.basic.value = (unsigned int) (u>>16);      
-        MAKEPAIR(v, lo, hi);
-        v.basic.type |= TYPE_LARGENUMBER;
-    }
-    return v;
-}
-
-long int extract_number(Value v, int* error)
-{
-    if (NUMBER(v)) 
-    {
-        return v.basic.value; 
-    }
-    if (LARGENUMBER(v)) 
-    { 
-        unsigned long int l = T(v).basic.value;
-        l = (l<<16) + H(v).basic.value;
-        return (long int) l;
-    }
-    *error = 1;
-    return 0; 
 }
 
 void initialize_data(void)

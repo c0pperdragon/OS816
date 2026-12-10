@@ -17,7 +17,8 @@ typedef struct
 typedef union 
 {
     BasicValue basic;	
-    struct Pair* pair;
+    struct Pair* pair;  // lower 24 bits can also be used as pointer 
+    long int int30;     // lower 30 bits can also be used as signed number
 } Value;
 
 // Pairs (a.k.a "cons cells") have two values inside
@@ -27,39 +28,37 @@ typedef struct Pair
     Value _1;
 } Pair;
 
-// Specifies tags for basic types (everything with no high bit is a Pair reference)
-#define TYPE_UNDEFINED 0x8000
-#define TYPE_EMPTY     0x8100
-#define TYPE_BOOL      0x8200
-#define TYPE_NUMBER    0x8300
-#define TYPE_SYMBOL    0x8400
-#define TYPE_BUILTIN   0x8500
+// flag only used during mark&sweep action. all type specifiers must avoid using this bit
+#define MARKBIT 0x8000
+
+// Specifies tags for basic types
+#define TYPE_UNDEFINED 0x2000
+#define TYPE_EMPTY     0x2100
+#define TYPE_BOOL      0x2200
+#define TYPE_SYMBOL    0x2300
+#define TYPE_BUILTIN   0x2400
+#define TYPE_NUMBER    0x4000   // lower 14 bits are used in addtion to the 16 value bits
 
 // Tags for reference types (all reference a Pair, but some are not exposed to the scheme language)
 #define TYPE_PAIR         0x0000
-#define TYPE_CONTINUATION 0x2000
-#define TYPE_LARGENUMBER  0x4000
-#define TYPE_STRING       0x6000
-
-// flag only used during mark&sweep action. all type specifiers must avoid using this bit
-#define MARKBIT 0x1000
+#define TYPE_CONTINUATION 0x0100
+#define TYPE_STRING       0x0200
 
 // convenience type checks
 #define UNDEFINED(v) ((v).basic.type==TYPE_UNDEFINED)
 #define EMPTY(v) ((v).basic.type==TYPE_EMPTY)
 #define BOOL(v) ((v).basic.type==TYPE_BOOL)
-#define NUMBER(v) ((v).basic.type==TYPE_NUMBER)
+#define NUMBER(v) (((v).basic.type & 0x4000)==TYPE_NUMBER)
 #define SYMBOL(v) ((v).basic.type==TYPE_SYMBOL)
 #define BUILTIN(v) ((v).basic.type==TYPE_BUILTIN)
 
 // pairs that can be accesed by scheme code
-#define PAIR(v) (((v).basic.type & 0xE000)==TYPE_PAIR)
+#define PAIR(v) (((v).basic.type & 0x7f00)==TYPE_PAIR)
 // pair references for special purposes that are opaque for scheme code
-#define CONTINUATION(v) (((v).basic.type & 0xE000)==TYPE_CONTINUATION)
-#define LARGENUMBER(v) (((v).basic.type & 0xE000)==TYPE_LARGENUMBER)
-#define STRING(v) (((v).basic.type & 0xE000)==TYPE_STRING)
+#define CONTINUATION(v) (((v).basic.type & 0x7f00)==TYPE_CONTINUATION)
+#define STRING(v) (((v).basic.type & 0x7f00)==TYPE_STRING)
 // test to see if anything is some reference to a pair
-#define ANYREFERENCE(v) (((v).basic.type & 0x8000)==0x0000)
+#define ANYREFERENCE(v) (((v).basic.type & 0x7000)==0x0000)
 
 // convenient access methods
 #define H(v) ((v).pair->_0)
@@ -99,6 +98,6 @@ extern Value recycler;     // list of pairs that can already be used
 #define ENSUREPAIR3(a,b,c) if(EMPTY(recycler)){mark(a);mark(b);mark(c);markandsweep(0);}1
 #define ENSUREPAIR4(a,b,c,d) if(EMPTY(recycler)){mark(a);mark(b);mark(c);mark(d);markandsweep(0);}1
 
-// support for 32 bit numbers
-Value make_number(long int i);
-long int extract_number(Value v, int* error);
+// support for 30 bit numbers
+#define MAKENUMBER(v,li) v.basic.type=TYPE_NUMBER|(((unsigned int)(((unsigned long int)li)>>16))&0x3fff);v.basic.value=(unsigned int)li
+#define EXTRACTNUMBER(v) ((v.int30<<2)>>2)

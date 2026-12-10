@@ -6,9 +6,10 @@
 (fib 4)
 
 ; evaluator version  (fib 14) time    allocated pairs
-; 3.12. 12:52        13.80 s
-; 5.12. 17:39        4.60 s           2440
-; 7.12. 14:14        4.50 s           2
+; 3.12.              13.80 s
+; 5.12.              4.6 s            2440
+; 7.12.              4.5 s            2
+; 10.12.             4.5 s            2 
 
 ; check tail-end recursive performance and allocations
 ( define (count down up)

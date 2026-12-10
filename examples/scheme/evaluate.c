@@ -528,81 +528,84 @@ Value evaluate(Value v)
                     }
                     case BUILTIN_PLUS:
                     {
-                        int i,err=0;
+                        int i;
                         long int sum = 0;
                         for (i=1; i<numargs; i++)
                         {
-                            sum += extract_number(start[i],&err);
+                            Value n=start[i];
+                            if (!NUMBER(n)) { printf("Number expected for '+'"); goto error; }
+                            sum += EXTRACTNUMBER(n);
                         }
-                        if (err) { printf("Number expected for '+'"); goto error; }
-                        ENSUREPAIR1(environment);
-                        v = make_number(sum);
+                        MAKENUMBER(v,sum);
                         break;
                     }
                     case BUILTIN_MINUS:
                     {
-                        int i,err=0;
+                        int i;
                         long int sum = 0;
+                        Value n;
                         if (numargs<2) { printf("At least one argument expected for '-'"); goto error; }
-                        sum = extract_number(start[1],&err);
+                        n = start[1];
+                        if (!NUMBER(n)) { printf("Number expected for '-'"); goto error; }
+                        sum = EXTRACTNUMBER(n);
                         for (i=2; i<numargs; i++) 
                         { 
-                            sum -= extract_number(start[i],&err); 
+                            n = start[i];
+                        if (!NUMBER(n)) { printf("Number expected for '-'"); goto error; }
+                            sum -= EXTRACTNUMBER(n); 
                         }    
-                        if (err) { printf("Number expected for '-'"); goto error; }                        
-                        ENSUREPAIR1(environment);
-                        v = make_number(sum);
+                        MAKENUMBER(v,sum);
                         break;
                     }
                     case BUILTIN_MUL:
                     {
-                        int i,err=0;
+                        int i;
                         long int prod = 1;
                         for (i=1; i<numargs; i++)
                         {
-                            prod *= extract_number(start[i],&err);
+                            Value n=start[i];
+                            if (!NUMBER(n)) { printf("Number expected for '*'"); goto error; }
+                            prod *= EXTRACTNUMBER(n);
                         }
-                        if (err) { printf("Number expected for '*'"); goto error; }                        
-                        ENSUREPAIR1(environment);
-                        v = make_number(prod);
+                        MAKENUMBER(v,prod);
                         break;
                     }
                     case BUILTIN_LESS:
                     {
-                        int err=0;
-                        if (numargs<3) { printf("Need 2 arguments for '<'"); goto error; }
+                        Value n1 = start[1];
+                        Value n2 = start[2];
+                        if (numargs<3 || !NUMBER(n1) || !NUMBER(n2)) { printf("Need 2 numbers for '<'"); goto error; }
                         v.basic.type = TYPE_BOOL;
-                        v.basic.value = (extract_number(start[1],&err) < extract_number(start[2],&err)) ? 1 : 0;
-                        if (err) { printf("Need numbers for '<'"); goto error; }
+                        v.basic.value = (EXTRACTNUMBER(n1) < EXTRACTNUMBER(n2)) ? 1 : 0;
                         break;
                     }
                     case BUILTIN_LESSEQUAL:
                     {
-                        int err=0;
-                        if (numargs<3) { printf("Need 2 arguments for '<='"); goto error; }
+                        Value n1 = start[1];
+                        Value n2 = start[2];
+                        if (numargs<3 || !NUMBER(n1) || !NUMBER(n2)) { printf("Need 2 numbers for '<='"); goto error; }
                         v.basic.type = TYPE_BOOL;
-                        v.basic.value = (extract_number(start[1],&err) <= extract_number(start[2],&err)) ? 1 : 0;
-                        if (err) { printf("Need numbers for '<='"); goto error; }
+                        v.basic.value = (EXTRACTNUMBER(n1) <= EXTRACTNUMBER(n2)) ? 1 : 0;
                         break;
                     }
                     case BUILTIN_GREATER:
                     {
-                        int err=0;
-                        if (numargs<3) { printf("Need 2 arguments for '>'"); goto error; }
+                        Value n1 = start[1];
+                        Value n2 = start[2];
+                        if (numargs<3 || !NUMBER(n1) || !NUMBER(n2)) { printf("Need 2 numbers for '>'"); goto error; }
                         v.basic.type = TYPE_BOOL;
-                        v.basic.value = (extract_number(start[1],&err) > extract_number(start[2],&err)) ? 1 : 0;
-                        if (err) { printf("Need numbers for '>'"); goto error; }
+                        v.basic.value = (EXTRACTNUMBER(n1) > EXTRACTNUMBER(n2)) ? 1 : 0;
                         break;
                     }
                     case BUILTIN_GREATEREQUAL:
                     {
-                        int err=0;
-                        if (numargs<3) { printf("Need 2 arguments for '>='"); goto error; }
+                        Value n1 = start[1];
+                        Value n2 = start[2];
+                        if (numargs<3 || !NUMBER(n1) || !NUMBER(n2)) { printf("Need 2 numbers for '>='"); goto error; }
                         v.basic.type = TYPE_BOOL;
-                        v.basic.value = (extract_number(start[1],&err) >= extract_number(start[2],&err)) ? 1 : 0;
-                        if (err) { printf("Need numbers for '>='"); goto error; }
+                        v.basic.value = (EXTRACTNUMBER(n1) >= EXTRACTNUMBER(n2)) ? 1 : 0;
                         break;
-                    }
+                   }
                     case BUILTIN_NOT:
                     {
                         if (numargs<2) { printf("Need argument for 'not'"); goto error; }

@@ -53,9 +53,9 @@ void receiveline(unsigned char* prompt, int onlyifempty)
     }
 }
 
-unsigned long int parsepositive(unsigned char* txt, unsigned int len)
+unsigned long parsepositive(unsigned char* txt, unsigned int len)
 {
-    unsigned long int v = 0;
+    long int v = 0;
     unsigned int i;
     for (i=0; i<len; i++)
     {
@@ -90,21 +90,14 @@ Value parsebasicvalue(unsigned char* txt, int len)
     // accept negative numbers
     else if (txt[0]=='-' && len>1 && txt[1]>='0' && txt[1]<='9')
     {
-        unsigned long int u = parsepositive(txt,len);
-        unsigned long int i;
-        if (u==0x8000000) { i = -2147483648; }
-        else if (u<=0x7fffffff) { i= - ((long int) u); }
-        else { i = 0; }
-        ENSUREPAIR0();
-        v = make_number(i);
+        long int i = -parsepositive(txt+1,len-1);
+        MAKENUMBER(v,i);
     }
     // accept numbers
     else if (txt[0]>='0' && txt[0]<='9') 
     {
-        unsigned long int u = parsepositive(txt,len);
-        if (u>0x7fffffff) { u=0; }
-        ENSUREPAIR0();
-        v = make_number((signed long int)u);
+        long int i = parsepositive(txt,len);
+        MAKENUMBER(v,i);
     }
     // default to symbol
     else 
@@ -258,11 +251,6 @@ void writevalue(Value v)
             putchar('#');
             putchar(v.basic.value ? 't' : 'f');
             break;
-        case TYPE_NUMBER:
-            {
-                printf("%u", v.basic.value);
-            }
-            break;
         case TYPE_SYMBOL: 
             {
                 printf("%s",(getidentifier(v.basic.value)));
@@ -271,7 +259,7 @@ void writevalue(Value v)
         case TYPE_BUILTIN:
             printf ("#%u", v.basic.value);
             break;        
-        default:  // everything else is probably a referene
+        default:  // data types that use part of the type specifier
             if PAIR(v)
             {
                 putchar('(');
@@ -291,14 +279,13 @@ void writevalue(Value v)
                 }
                 putchar(')');
             }
+            else if (NUMBER(v))
+            {
+                printf("%ld", EXTRACTNUMBER(v));
+            }
             else if (CONTINUATION(v))
             {
                 printf(EMPTY(H(v)) ? "#C:used" : "#C:waiting");
-            }
-            else if (LARGENUMBER(v))
-            {
-                int dummy;
-                printf("%ld", extract_number(v, &dummy));
             }
             else if (STRING(v))
             {
